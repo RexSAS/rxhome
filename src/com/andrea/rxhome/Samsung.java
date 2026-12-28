@@ -15,7 +15,8 @@ import org.json.JSONObject;
 
 /**
  * Samsung Tizen TVs (2016+): the remote-control WebSocket on 8002 (TLS, self-signed: pinned), as the
- * open-source samsungtvws does it. The TV shows "Allow" once; its token is kept. Info on http 8001.
+ * open-source samsungtvws does it. The TV shows "Allow" once; its token is kept. Info, and each app by
+ * its id (GET = there?, POST = open, PUT = install from Samsung's store), on http 8001.
  */
 class Samsung implements Screen {
 
@@ -36,7 +37,51 @@ class Samsung implements Screen {
         for (int i = 0; i < codes.length; i++) KEYS.put(codes[i], "KEY_" + names[i]);
     }
 
+    /** Installed from a computer, not Samsung's store: found and opened when there, never offered. */
+    private static final List<String> SIDELOADED = java.util.Arrays.asList("RxFilms", "Jellyfin", "TizenBrew");
+
+    /**
+     * {name, id, newer ids...} of apps to look for and offer. Newer TVs won't list their apps, only answer
+     * about one id at a time. Ids: samsungtvws' APPLICATIONS.md.
+     */
+    static final String[][] KNOWN = {
+        {"Netflix", "11101200001", "3201907018807"},
+        {"YouTube", "111299001912"},
+        {"Prime Video", "3201512006785", "3201910019365"},
+        {"Disney+", "3201901017640", "3202009021709", "3202204027038"},
+        {"Spotify", "3201606009684"},
+        {"Apple TV", "3201807016597"},
+        {"Apple Music", "3201908019041"},
+        {"Amazon Music", "3201710014874"},
+        {"HBO Max", "3201601007230", "3202301029760"},
+        {"Paramount+", "3201710014981", "3202110025305"},
+        {"DAZN", "3201806016390"},
+        {"RaiPlay", "111399002034"},
+        {"Discovery+", "3201803015944"},
+        {"Pluto TV", "3201808016802"},
+        {"Rakuten TV", "3201511006428"},
+        {"Plex", "3201512006963"},
+        {"Emby", "3201606009872"},
+        {"Twitch", "3202203026841"},
+        {"TikTok", "3202008021577"},
+        {"TIDAL", "3201805016367"},
+        {"Deezer", "3201608010191"},
+        {"TuneIn", "121299000101"},
+        {"Steam Link", "3201702011851"},
+        {"Xbox", "3202203026799"},
+        {"SmartThings", "3201710015016", "3201910019378"},
+        {"Internet", "org.tizen.browser", "3201907018784", "3202010022079"},
+        {"RxFilms", "RxFilmsTV0.RxFilms"},
+        {"Jellyfin", "AprZAARz4r.Jellyfin"},
+        {"TizenBrew", "xvvl3S1bvH.TizenBrewStandalone"},
+    };
+
     private static final int PAIR_WAIT_MS = 30000, TIMEOUT_MS = 4000;
+    String rest; // the info page; tests point it at a fake
+    int installWaitMs = 60000;
+    private boolean wontList; // this TV ignored the app list request once: don't wait for it again
+    private volatile List<String> addable = new ArrayList<>();
+    private final Map<String, Integer> types = new java.util.concurrent.ConcurrentHashMap<>();
     private final String ip, token, pin, mac, id;
     private Ws ws;
 
@@ -48,6 +93,7 @@ class Samsung implements Screen {
     Samsung(String ip, String token, String pin, String mac, String id) {
         this.id = id == null ? "" : id;
         this.ip = ip;
+        this.rest = "http://" + host(ip) + ":8001/api/v2/";
         this.token = token;
         this.pin = pin;
         this.mac = mac;
@@ -109,7 +155,7 @@ class Samsung implements Screen {
 
     @Override
     public Boolean isOn() {
-        return power(fetch("http://" + host(ip) + ":8001/api/v2/"), id);
+        return power(fetch(rest), id);
     }
 
     /** Its power, if the info page is this TV's (id empty = don't check). */
@@ -121,20 +167,146 @@ class Samsung implements Screen {
 
     @Override
     public synchronized List<String[]> apps() throws IOException {
-        send(emit("ed.installedApp.get", null));
-        long until = System.currentTimeMillis() + TIMEOUT_MS;
-        while (System.currentTimeMillis() < until) {
-            String m = ws.receive(TIMEOUT_MS);
-            if (m.contains("\"ed.installedApp.get\"")) return parseApps(m);
+        List<String[]> listed = new ArrayList<>();
+        if (!wontList) {
+            try {
+                listed = list();
+                wontList = listed.isEmpty();
+            } catch (IOException e) {
+                System.err.println("rxhome: Samsung app list failed: " + e); // look for the known ones instead
+            }
         }
-        throw new IOException("The TV didn't list its apps");
+        if (listed.isEmpty()) return find();
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (String[] a : listed) {
+            ids.add(a[0]);
+            types.put(a[0], Integer.parseInt(a[2]));
+        }
+        List<String> missing = new ArrayList<>();
+        for (String[] k : KNOWN) {
+            if (java.util.Collections.disjoint(ids, java.util.Arrays.asList(k).subList(1, k.length))) missing.add(k[0]);
+        }
+        missing.removeAll(SIDELOADED);
+        addable = missing;
+        return listed;
+    }
+
+    /** The TV's own list; empty if it ignores the question (newer firmware). A dropped connection is retried once. */
+    private List<String[]> list() throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            send(emit("ed.installedApp.get", null));
+            long until = System.currentTimeMillis() + TIMEOUT_MS;
+            try {
+                for (long left; (left = until - System.currentTimeMillis()) > 0; ) {
+                    String m = ws.receive((int) left);
+                    if (m.contains("\"ed.installedApp.get\"")) return parseApps(m);
+                }
+                return new ArrayList<>();
+            } catch (IOException e) {
+                ws.close(); // idle connections die unnoticed: the send above still "works" on them
+                ws = null;
+                if (e.getCause() instanceof java.net.SocketTimeoutException) return new ArrayList<>();
+                if (attempt == 1) throw e;
+            }
+        }
+    }
+
+    /** The known apps that are on the TV, asked for one by one; the others become addable. */
+    private List<String[]> find() throws IOException {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Future<String>> asked = new ArrayList<>();
+            for (String[] k : KNOWN) asked.add(pool.submit(() -> installedId(k)));
+            List<String[]> there = new ArrayList<>();
+            List<String> missing = new ArrayList<>();
+            boolean answered = false;
+            for (int i = 0; i < KNOWN.length; i++) {
+                String found = asked.get(i).get(); // null = no answer, "" = not there
+                answered |= found != null;
+                if (found != null && !found.isEmpty()) there.add(new String[] {found, KNOWN[i][0]});
+                else if (found != null && !SIDELOADED.contains(KNOWN[i][0])) missing.add(KNOWN[i][0]);
+            }
+            if (!answered) throw new IOException("The TV doesn't answer: switch it on, with the phone on its Wi-Fi");
+            addable = missing;
+            return there;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Stopped", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new IOException(e.getCause());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** Which of a known app's ids is on the TV: "" if none, null if the TV didn't answer. */
+    private String installedId(String[] known) {
+        boolean answered = false;
+        for (int i = known.length - 1; i > 0; i--) { // newest id first
+            int code = app("GET", known[i]);
+            if (code == 200) return known[i];
+            answered |= code > 0;
+        }
+        return answered ? "" : null;
+    }
+
+    /** The app page's HTTP answer (200 = done / there, 404 = not there), or -1 if the TV didn't answer. */
+    private int app(String method, String appId) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(rest + "applications/" + java.net.URLEncoder.encode(appId, "UTF-8")).openConnection();
+            c.setConnectTimeout(1500);
+            c.setReadTimeout(TIMEOUT_MS);
+            c.setRequestMethod(method);
+            if (!method.equals("GET")) {
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(0);
+                c.getOutputStream().close();
+            }
+            return c.getResponseCode();
+        } catch (IOException e) {
+            return -1;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    @Override
+    public List<String> addable() {
+        return addable;
+    }
+
+    /** Asks the TV to install it from Samsung's store, then waits for it to be there. */
+    @Override
+    public boolean install(String name) throws IOException {
+        for (String[] k : KNOWN) {
+            if (!k[0].equals(name)) continue;
+            boolean accepted = false;
+            for (int i = k.length - 1; i > 0 && !accepted; i--) accepted = app("PUT", k[i]) / 100 == 2;
+            if (!accepted) throw new IOException("the TV won't take it from the phone. On the TV, open Apps and search for " + name);
+            long until = System.currentTimeMillis() + installWaitMs;
+            do {
+                String id = installedId(k);
+                if (id != null && !id.isEmpty()) return true;
+                try {
+                    Thread.sleep(Math.min(2000, installWaitMs));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            } while (System.currentTimeMillis() < until);
+            return false;
+        }
+        throw new IOException("Unknown app: " + name);
     }
 
     @Override
     public void launch(String appId) throws IOException {
+        if (app("POST", appId) == 200) return; // says if it worked; the WebSocket never does
         JSONObject data = new JSONObject();
         try {
-            data.put("appId", appId).put("action_type", "DEEP_LINK");
+            data.put("appId", appId).put("action_type", types.getOrDefault(appId, 2) == 2 ? "DEEP_LINK" : "NATIVE_LAUNCH")
+                .put("metaTag", "");
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -252,13 +424,15 @@ class Samsung implements Screen {
         }
     }
 
+    /** {appId, name, app_type}. */
     static List<String[]> parseApps(String json) {
         List<String[]> out = new ArrayList<>();
         try {
             JSONArray a = new JSONObject(json).getJSONObject("data").getJSONArray("data");
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
-                out.add(new String[] {o.getString("appId"), o.optString("name", o.getString("appId"))});
+                out.add(new String[] {o.getString("appId"), o.optString("name", o.getString("appId")),
+                    Integer.toString(o.optInt("app_type", 2))});
             }
         } catch (JSONException e) {
             // none

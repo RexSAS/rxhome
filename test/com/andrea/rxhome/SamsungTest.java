@@ -78,6 +78,81 @@ public class SamsungTest {
             assert !s.can("volume") && s.can("mute") && s.can("apps");
         }
 
+        // Apps by id (http 8001): Netflix (newer id) is there; Spotify can be installed; Plex is refused.
+        java.util.Set<String> there = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        there.add("3201907018807");
+        there.add("RxFilmsTV0.RxFilms"); // put there from a computer
+        List<String> asked = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        com.sun.net.httpserver.HttpServer http = com.sun.net.httpserver.HttpServer.create(
+            new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        http.createContext("/api/v2/applications/", x -> {
+            String app = x.getRequestURI().getPath().substring("/api/v2/applications/".length());
+            asked.add(x.getRequestMethod() + " " + app);
+            boolean put = x.getRequestMethod().equals("PUT");
+            if (put && app.equals("3201606009684")) there.add(app);
+            x.sendResponseHeaders(there.contains(app) || put && app.equals("3201805016367") ? 200 : 404, -1);
+            x.close();
+        });
+        http.start();
+        String rest = "http://127.0.0.1:" + http.getAddress().getPort() + "/api/v2/";
+
+        // A newer TV ignores the list request: the known apps are looked up one by one.
+        try (ServerSocket ss = WsTest.server(ctx, CONNECTED, false, t -> null)) {
+            Samsung s = new Samsung("127.0.0.1:" + ss.getLocalPort(), "tok", pin, null);
+            s.rest = rest;
+            s.installWaitMs = 100;
+            List<String[]> found = s.apps();
+            assert found.size() == 2 && found.get(1)[1].equals("RxFilms") && found.get(0)[0].equals("3201907018807") && found.get(0)[1].equals("Netflix");
+            assert s.addable().contains("Spotify") && !s.addable().contains("Netflix") && !s.addable().contains("Jellyfin");
+            assert s.install("Spotify");
+            assert !s.install("TIDAL") : "accepted, but not there yet";
+            boolean refused = false;
+            try {
+                s.install("Plex");
+            } catch (java.io.IOException e) {
+                refused = true;
+            }
+            assert refused;
+            long t0 = System.currentTimeMillis();
+            assert s.apps().size() == 3 && !s.addable().contains("Spotify");
+            assert System.currentTimeMillis() - t0 < 3000 : "the ignored request must not be waited for again";
+            s.launch("3201907018807");
+            assert asked.contains("POST 3201907018807");
+            s.launch("RxFilmsTV0.RxFilms");
+            assert asked.contains("POST RxFilmsTV0.RxFilms");
+
+            s.rest = "http://127.0.0.1:1/api/v2/"; // TV gone: an error, not an empty list
+            boolean gone = false;
+            try {
+                s.apps();
+            } catch (java.io.IOException e) {
+                gone = e.getMessage().contains("doesn't answer");
+            }
+            assert gone;
+        }
+
+        // An older TV lists them; a connection that died while idle is reopened.
+        String[] drop = {"yes"};
+        try (ServerSocket ss = WsTest.server(ctx, CONNECTED, false, t -> {
+            if (!t.contains("ed.installedApp.get")) return null;
+            if (drop[0] != null) {
+                drop[0] = null;
+                throw new IllegalStateException("dropped");
+            }
+            return "{\"data\":{\"data\":[{\"appId\":\"111299001912\",\"app_type\":2,\"name\":\"YouTube\"},"
+                + "{\"appId\":\"org.x\",\"app_type\":4,\"name\":\"X\"}]},\"event\":\"ed.installedApp.get\"}";
+        })) {
+            Samsung s = new Samsung("127.0.0.1:" + ss.getLocalPort(), "tok", pin, null);
+            s.rest = rest;
+            assert s.apps().size() == 2;
+            assert s.addable().contains("Netflix") && !s.addable().contains("YouTube");
+            WsTest.seen.clear();
+            s.launch("org.x"); // refused over http: the WebSocket, as a native app
+            Thread.sleep(200);
+            assert WsTest.seen.stream().anyMatch(x -> x.contains("NATIVE_LAUNCH")) : WsTest.seen;
+        }
+        http.stop(0);
+
         // Wake-on-LAN moved to Screen.
         byte[] wol = Screen.magicPacket("aa:BB-cc:dd:ee:FF");
         assert wol.length == 102 && wol[0] == (byte) 0xff && wol[6] == (byte) 0xaa && wol[101] == (byte) 0xff;

@@ -106,21 +106,67 @@ public class TvAppsActivity extends Activity {
                 err = e.getMessage();
             }
             java.util.List<String[]> list = apps;
+            List<String> addable = err == null ? tv.addable() : java.util.Collections.emptyList();
             String why = err;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 col.removeView(wait);
                 if (list.isEmpty()) col.addView(Ui.text(this, why != null ? why : "No apps listed by the TV", 13, Ui.DIM, false));
                 for (String[] app : list) {
-                    TextView b = Ui.button(this, app[1], false);
-                    b.setOnClickListener(v -> {
+                    tvAppButton(col, app[1]).setOnClickListener(v -> {
                         Ui.haptic(v);
                         run(() -> { tv.launch(app[0]); return "Opening " + app[1] + " on the TV"; });
                     });
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                    lp.bottomMargin = Ui.dp(this, 8);
-                    col.addView(b, lp);
                 }
+                if (addable.isEmpty()) return;
+                TextView h = Ui.text(this, "ADD TO THE TV", 12, Ui.RED, true);
+                h.setLetterSpacing(0.08f);
+                h.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 8));
+                col.addView(h);
+                for (String name : addable) {
+                    TextView b = tvAppButton(col, "+ " + name);
+                    b.setContentDescription("Install " + name + " on the TV");
+                    b.setOnClickListener(v -> {
+                        Ui.haptic(v);
+                        addToTv(col, b, name);
+                    });
+                }
+            });
+        });
+    }
+
+    private TextView tvAppButton(LinearLayout col, String label) {
+        TextView b = Ui.button(this, label, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 8);
+        col.addView(b, lp);
+        return b;
+    }
+
+    /** Has the TV install it from its own store; once it's there the list is asked for again. */
+    private void addToTv(LinearLayout col, TextView b, String name) {
+        b.setEnabled(false);
+        b.setText("INSTALLING " + name.toUpperCase() + "…");
+        pictures.execute(() -> { // not io: it can take a minute, and the other apps should still open
+            boolean there = false;
+            String msg;
+            try {
+                there = tv.installOnTv(name);
+                msg = there ? name + " is installed on the TV"
+                    : "Asked the TV to install " + name + ": look at the TV, it may want you to confirm";
+            } catch (IOException | RuntimeException e) {
+                msg = "Couldn't install " + name + ": " + e.getMessage();
+            }
+            boolean ok = there;
+            String m = msg;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                Toast.makeText(this, m, Toast.LENGTH_LONG).show();
+                b.setEnabled(true);
+                b.setText("+ " + name);
+                if (!ok) return;
+                while (col.getChildCount() > 2) col.removeViewAt(2); // keeps the title and its subtitle
+                tvApps(col);
             });
         });
     }
