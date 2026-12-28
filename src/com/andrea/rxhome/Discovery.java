@@ -42,7 +42,8 @@ final class Discovery {
         }
     }
 
-    private static final int CONNECT_MS = 350;
+    // Measured on a phone hotspot: a scan with 350 ms never saw the TV, 1000 ms did; 1500 leaves margin (scan ~3.6 s).
+    private static final int CONNECT_MS = 1500;
 
     private Discovery() {}
 
@@ -73,6 +74,11 @@ final class Discovery {
             if (!h.equals(myIp)) out.add(h);
         }
         return out;
+    }
+
+    /** Both addresses on the same /24 (as subnet() assumes). */
+    static boolean sameLan(String a, String b) {
+        return a.contains(".") && b.contains(".") && a.substring(0, a.lastIndexOf('.')).equals(b.substring(0, b.lastIndexOf('.')));
     }
 
     /** The hosts with `port` open, in the order given. */

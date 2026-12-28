@@ -177,15 +177,19 @@ final class Config {
         return true;
     }
 
-    /** Devices that are on whenever home is reachable (not the server: it may be off), as "host:port". */
+    /**
+     * Devices that are on whenever home is reachable (not the server: it may be off), as "host:port". Every
+     * saved TV, not just the one in use: one answering here means no tunnel, which would cut it off.
+     */
     java.util.List<String> homeDevices() {
         java.util.List<String> out = new java.util.ArrayList<>();
-        Tvs.Saved a = active();
-        if (a != null && a.hasStick()) out.add(a.stickIp + ":5555");
-        if (a != null && a.hasSky()) out.add(a.skyIp + ":49160");
-        if (a != null && !a.ip.isEmpty() && !a.brand.equals("none")) {
-            int port = a.brand.equals("samsung") ? 8001 : a.brand.equals("samsung-legacy") ? 55000 : a.brand.equals("lg") ? 3001 : 1925;
-            out.add(a.ip + ":" + port);
+        for (Tvs.Saved a : saved()) {
+            if (a.hasStick()) out.add(a.stickIp + ":5555");
+            if (a.hasSky()) out.add(a.skyIp + ":49160");
+            if (!a.ip.isEmpty() && !a.brand.equals("none")) {
+                int port = a.brand.equals("samsung") ? 8001 : a.brand.equals("samsung-legacy") ? 55000 : a.brand.equals("lg") ? 3001 : 1925;
+                out.add(a.ip + ":" + port);
+            }
         }
         for (String ip : Scenes.lights(get(LIGHTS)).values()) out.add(ip + ":80");
         return out;

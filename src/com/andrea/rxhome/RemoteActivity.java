@@ -312,7 +312,7 @@ public class RemoteActivity extends Activity {
                 try {
                     k.go();
                 } catch (IOException e) {
-                    if (!SwitchBot.neverSent(e) || !moved()) throw e;
+                    if (!SwitchBot.neverSent(e) || !offTunnel() && !moved()) throw e;
                     k.go(); // never reached the old IP, so not a double press
                 }
             } catch (Philips.Unpaired e) {
@@ -382,6 +382,18 @@ public class RemoteActivity extends Activity {
         runOnUiThread(() -> {
             if (!isDestroyed()) Toast.makeText(this, m, Toast.LENGTH_SHORT).show();
         });
+    }
+
+    /** The TV is on this Wi-Fi but rxhome's tunnel carries the keys away: drops it; true once it's down. */
+    private boolean offTunnel() {
+        Config cfg = new Config(this);
+        Tvs.Saved a = cfg.active();
+        String me = Discovery.wifiIp();
+        if (a == null || me == null || !"1".equals(cfg.get(TunnelWatch.OURS)) || !TunnelWatch.vpnActive(this)) return false;
+        if (!Discovery.sameLan(me, a.ip) && !Discovery.sameLan(me, a.stickIp) && !Discovery.sameLan(me, a.skyIp)) return false;
+        TunnelWatch.down(this, cfg, "the TV is on this Wi-Fi");
+        for (int i = 0; i < 10 && TunnelWatch.vpnActive(this); i++) android.os.SystemClock.sleep(500);
+        return !TunnelWatch.vpnActive(this);
     }
 
     /** The TV can't be reached: maybe its IP changed (DHCP). Scans (at most every 30 s); true if it moved. */

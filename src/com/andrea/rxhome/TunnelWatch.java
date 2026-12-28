@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
+import android.content.Context;
 import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -47,7 +48,7 @@ public class TunnelWatch extends Service {
             long now = SystemClock.elapsedRealtime();
             if (oursInFront()) lastSeenOurs = now;
             if (Vpn.shouldStop(lastSeenOurs, now)) {
-                if (tunnelOurs()) down("neither rxhome nor Jellyfin in front");
+                if (tunnelOurs()) down(TunnelWatch.this, cfg, "neither rxhome nor Jellyfin in front");
                 stopSelf();
                 return;
             }
@@ -87,7 +88,7 @@ public class TunnelWatch extends Service {
                 if (SystemClock.elapsedRealtime() - registeredAt < 2000) return;
                 main.post(() -> {
                     System.err.println("rxhome-vpn: Wi-Fi connected");
-                    if (tunnelOurs()) down("on Wi-Fi: checking whether it's home");
+                    if (tunnelOurs()) down(TunnelWatch.this, cfg, "on Wi-Fi: checking whether it's home");
                     main.postDelayed(TunnelWatch.this::recheck, 4000); // let it get an address first
                 });
             }
@@ -106,7 +107,7 @@ public class TunnelWatch extends Service {
     /** Home out of reach while you're in rxhome or Jellyfin: tunnel on. */
     private void recheck() {
         boolean front = oursInFront();
-        boolean vpn = vpnActive();
+        boolean vpn = vpnActive(this);
         java.util.List<String> home = cfg.homeDevices();
         try {
             URL u = new URL(cfg.get(Config.SERVER));
@@ -129,9 +130,9 @@ public class TunnelWatch extends Service {
         cfg.put(OURS, "1");
     }
 
-    private void down(String why) {
+    static void down(Context c, Config cfg, String why) {
         System.err.println("rxhome-vpn: " + why + ": switching " + Vpn.TUNNEL + " off");
-        sendBroadcast(new Intent(Vpn.ACTION_DOWN).setPackage(Vpn.PACKAGE).putExtra("tunnel", Vpn.TUNNEL));
+        c.sendBroadcast(new Intent(Vpn.ACTION_DOWN).setPackage(Vpn.PACKAGE).putExtra("tunnel", Vpn.TUNNEL));
         cfg.put(OURS, "");
     }
 
@@ -168,8 +169,9 @@ public class TunnelWatch extends Service {
         return last;
     }
 
-    private boolean vpnActive() {
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+    /** True if Android has a VPN up (any app's). */
+    static boolean vpnActive(Context ctx) {
+        ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
         for (Network n : cm.getAllNetworks()) {
             NetworkCapabilities c = cm.getNetworkCapabilities(n);
             if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;

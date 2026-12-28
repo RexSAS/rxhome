@@ -236,6 +236,7 @@ public class SettingsActivity extends Activity {
         }
         Toast.makeText(this, "Looking for TVs on this Wi-Fi…", Toast.LENGTH_SHORT).show();
         io.execute(() -> {
+            for (int i = 0; i < 10 && TunnelWatch.vpnActive(this); i++) android.os.SystemClock.sleep(500); // tunnelOff at work
             java.util.List<Discovery.TvFound> scan = Discovery.findTvs(me, cfg.adbKey());
             runOnUiThread(() -> pickTv(scan));
         });
@@ -560,7 +561,26 @@ public class SettingsActivity extends Activity {
         renderScenes(); // back from the scene editor: show what changed
         renderTimers();
         showTvs(); // ...or from renaming / reordering the TVs
+        Vpn.settingsOpen = true;
+        tunnelOff.run();
     }
+
+    @Override
+    protected void onPause() {
+        Vpn.settingsOpen = false; // the home screen brings the tunnel back if it's needed
+        main.removeCallbacks(tunnelOff);
+        super.onPause();
+    }
+
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** Repeats while Settings is in front: a tunnel asked for just before takes seconds to come up. */
+    private final Runnable tunnelOff = new Runnable() {
+        @Override public void run() {
+            if (TunnelWatch.vpnActive(SettingsActivity.this)) TunnelWatch.down(SettingsActivity.this, cfg, "Settings open");
+            main.postDelayed(this, 1000);
+        }
+    };
 
     /** A row per scene (tap to edit), then "Add new scene". */
     private void renderScenes() {

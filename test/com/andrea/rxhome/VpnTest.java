@@ -35,5 +35,11 @@ public class VpnTest {
         assert !Vpn.wantUp(true, true, false);   // home answers: home Wi-Fi
         assert !Vpn.wantUp(false, false, false); // not in rxhome or Jellyfin
         assert !Vpn.wantUp(false, true, true);   // a VPN is already up
+
+        // Settings open: nothing brings the tunnel up; leaving it does again.
+        Vpn.settingsOpen = true;
+        assert !Vpn.wantUp(false, true, false) && !Vpn.shouldStart(false, false, now, 0);
+        Vpn.settingsOpen = false;
+        assert Vpn.wantUp(false, true, false) && Vpn.shouldStart(false, false, now, 0);
     }
 }

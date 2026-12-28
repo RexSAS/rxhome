@@ -1429,7 +1429,7 @@ public class MainActivity extends Activity {
         showServer(State.UNREACHABLE, false);
         if (!probing) probeTunnel(0, 0);
         main.postDelayed(() -> {
-            if (isDestroyed() || vpnActive()) return;
+            if (isDestroyed() || vpnActive() || Vpn.settingsOpen) return;
             System.err.println("rxhome-vpn: no VPN 6 s after asking");
             vpnNote = "WireGuard didn't start: set its battery use to Unrestricted (Settings → Apps → WireGuard → Battery) and turn on \"Allow remote control apps\" in WireGuard";
             showServer(State.UNREACHABLE, false);

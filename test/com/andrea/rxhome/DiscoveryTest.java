@@ -7,6 +7,9 @@ import java.util.List;
 
 public class DiscoveryTest {
     public static void main(String[] a) throws Exception {
+        assert Discovery.sameLan("10.64.154.89", "10.64.154.253");
+        assert !Discovery.sameLan("10.64.154.89", "10.64.15.253") && !Discovery.sameLan("10.64.154.89", "");
+
         // The /24 around the phone's address, without the phone itself.
         List<String> hosts = Discovery.subnet("192.168.1.57");
         assert hosts.size() == 253 && hosts.get(0).equals("192.168.1.1") && hosts.get(252).equals("192.168.1.254");
