@@ -82,6 +82,7 @@ public class SamsungTest {
         java.util.Set<String> there = java.util.concurrent.ConcurrentHashMap.newKeySet();
         there.add("3201907018807");
         there.add("RxFilmsTV0.RxFilms"); // put there from a computer
+        there.add("JepZAARz4r.Jellyfin");
         List<String> asked = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         com.sun.net.httpserver.HttpServer http = com.sun.net.httpserver.HttpServer.create(
             new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
@@ -102,8 +103,8 @@ public class SamsungTest {
             s.rest = rest;
             s.installWaitMs = 100;
             List<String[]> found = s.apps();
-            assert found.size() == 2 && found.get(1)[1].equals("RxFilms") && found.get(0)[0].equals("3201907018807") && found.get(0)[1].equals("Netflix");
-            assert s.addable().contains("Spotify") && !s.addable().contains("Netflix") && !s.addable().contains("Jellyfin");
+            assert found.size() == 3 && found.get(1)[1].equals("RxFilms") && found.get(2)[1].equals("Jellyfin 2") && found.get(0)[0].equals("3201907018807") && found.get(0)[1].equals("Netflix");
+            assert s.addable().contains("Spotify") && !s.addable().contains("Netflix") && !s.addable().contains("Jellyfin") && !s.addable().contains("Jellyfin 2");
             assert s.install("Spotify");
             assert !s.install("TIDAL") : "accepted, but not there yet";
             boolean refused = false;
@@ -114,7 +115,7 @@ public class SamsungTest {
             }
             assert refused;
             long t0 = System.currentTimeMillis();
-            assert s.apps().size() == 3 && !s.addable().contains("Spotify");
+            assert s.apps().size() == 4 && !s.addable().contains("Spotify");
             assert System.currentTimeMillis() - t0 < 3000 : "the ignored request must not be waited for again";
             s.launch("3201907018807");
             assert asked.contains("POST 3201907018807");

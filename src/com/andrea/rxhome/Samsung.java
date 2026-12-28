@@ -38,7 +38,7 @@ class Samsung implements Screen {
     }
 
     /** Installed from a computer, not Samsung's store: found and opened when there, never offered. */
-    private static final List<String> SIDELOADED = java.util.Arrays.asList("RxFilms", "Jellyfin", "TizenBrew");
+    private static final List<String> SIDELOADED = java.util.Arrays.asList("RxFilms", "Jellyfin", "Jellyfin 2", "TizenBrew");
 
     /**
      * {name, id, newer ids...} of apps to look for and offer. Newer TVs won't list their apps, only answer
@@ -73,6 +73,7 @@ class Samsung implements Screen {
         {"Internet", "org.tizen.browser", "3201907018784", "3202010022079"},
         {"RxFilms", "RxFilmsTV0.RxFilms"},
         {"Jellyfin", "AprZAARz4r.Jellyfin"},
+        {"Jellyfin 2", "JepZAARz4r.Jellyfin"}, // jellyfin-tizen-builds' "secondary" build
         {"TizenBrew", "xvvl3S1bvH.TizenBrewStandalone"},
     };
 
