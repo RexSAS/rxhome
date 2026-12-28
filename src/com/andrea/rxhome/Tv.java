@@ -243,6 +243,23 @@ class Tv {
         films().openItem(component, itemId);
     }
 
+    /** The TV's own store (a TV without a FireStick): what it could install, after apps(). */
+    List<String> addable() {
+        return stick == null && screen != null ? screen.addable() : new ArrayList<>();
+    }
+
+    boolean installOnTv(String name) throws IOException {
+        return need().install(name);
+    }
+
+    void checkSideload() throws IOException {
+        need().checkSideload();
+    }
+
+    void sideload(java.io.File pkg) throws IOException {
+        need().sideload(pkg);
+    }
+
     // --- installing apps (the FireStick's) ---
 
     String[] packages() throws IOException {

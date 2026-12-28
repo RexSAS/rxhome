@@ -106,21 +106,106 @@ public class TvAppsActivity extends Activity {
                 err = e.getMessage();
             }
             java.util.List<String[]> list = apps;
+            List<String> addable = err == null ? tv.addable() : java.util.Collections.emptyList();
             String why = err;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 col.removeView(wait);
                 if (list.isEmpty()) col.addView(Ui.text(this, why != null ? why : "No apps listed by the TV", 13, Ui.DIM, false));
                 for (String[] app : list) {
-                    TextView b = Ui.button(this, app[1], false);
-                    b.setOnClickListener(v -> {
+                    tvAppButton(col, app[1]).setOnClickListener(v -> {
                         Ui.haptic(v);
                         run(() -> { tv.launch(app[0]); return "Opening " + app[1] + " on the TV"; });
                     });
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                    lp.bottomMargin = Ui.dp(this, 8);
-                    col.addView(b, lp);
                 }
+                if (addable.isEmpty()) return;
+                TextView h = Ui.text(this, "ADD TO THE TV", 12, Ui.RED, true);
+                h.setLetterSpacing(0.08f);
+                h.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 8));
+                col.addView(h);
+                for (String name : addable) {
+                    TextView b = tvAppButton(col, "+ " + name);
+                    b.setContentDescription("Install " + name + " on the TV");
+                    b.setOnClickListener(v -> {
+                        Ui.haptic(v);
+                        addToTv(col, b, name);
+                    });
+                    if (name.equals(Samsung.RXFILMS)) askRxFilms(b);
+                }
+            });
+        });
+    }
+
+    /** RxFilms isn't on this TV: asks once per TV; the button stays for later. */
+    private void askRxFilms(TextView b) {
+        Ui.style(b, true);
+        String key = "asked_rxfilms_" + tvId;
+        if (!cfg.get(key).isEmpty()) return;
+        cfg.put(key, "1");
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Install RxFilms on this TV?")
+            .setMessage("RxFilms isn't on this TV yet.")
+            .setPositiveButton("Install", (d, w) -> b.performClick())
+            .setNegativeButton("Not now", null)
+            .show();
+    }
+
+    /** RxFilms' latest Samsung release → this phone → the TV (it isn't in Samsung's store). */
+    private void sideloadRxFilms(TextView b) throws IOException {
+        tv.checkSideload();
+        byte[] json = fetch(TvInstall.RXFILMS_SAMSUNG_RELEASES);
+        if (json == null) throw new IOException("GitHub didn't answer");
+        String url = TvInstall.pickWgt(new String(json, "UTF-8"));
+        if (url == null) throw new IOException("no RxFilms download for Samsung TVs");
+        java.io.File f = new java.io.File(getCacheDir(), "tv-install.wgt");
+        try {
+            save(url, f, pct -> runOnUiThread(() -> b.setText("DOWNLOADING RXFILMS… " + pct + "%")));
+            runOnUiThread(() -> b.setText("INSTALLING ON THE TV…"));
+            tv.sideload(f);
+        } finally {
+            f.delete();
+        }
+    }
+
+    private TextView tvAppButton(LinearLayout col, String label) {
+        TextView b = Ui.button(this, label, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 8);
+        col.addView(b, lp);
+        return b;
+    }
+
+    /** Has the TV install it from its own store; once it's there the list is asked for again. */
+    private void addToTv(LinearLayout col, TextView b, String name) {
+        b.setEnabled(false);
+        b.setText("INSTALLING " + name.toUpperCase() + "…");
+        pictures.execute(() -> { // not io: it can take a minute, and the other apps should still open
+            boolean there = false;
+            String msg, failed = null;
+            try {
+                if (name.equals(Samsung.RXFILMS)) {
+                    sideloadRxFilms(b);
+                    there = true;
+                } else {
+                    there = tv.installOnTv(name);
+                }
+                msg = there ? name + " is installed on the TV"
+                    : "Asked the TV to install " + name + ": look at the TV, it may want you to confirm";
+            } catch (IOException | RuntimeException e) {
+                msg = null;
+                failed = "Couldn't install " + name + ": " + e.getMessage();
+            }
+            boolean ok = there;
+            String m = msg, why = failed;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (why == null) Toast.makeText(this, m, Toast.LENGTH_LONG).show();
+                else new android.app.AlertDialog.Builder(this).setMessage(why).setPositiveButton("OK", null).show(); // can be steps to follow
+                b.setEnabled(true);
+                b.setText("+ " + name);
+                if (!ok) return;
+                while (col.getChildCount() > 2) col.removeViewAt(2); // keeps the title and its subtitle
+                tvApps(col);
             });
         });
     }

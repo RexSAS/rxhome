@@ -29,6 +29,26 @@ interface Screen {
 
     void launch(String appId) throws IOException;
 
+    /** Names of apps this TV could install, once apps() has run. */
+    default List<String> addable() {
+        return java.util.Collections.emptyList();
+    }
+
+    /** Installs one of addable() from the TV's store; false = asked, but not there yet (the TV may want a confirmation). */
+    default boolean install(String name) throws IOException {
+        throw new UnsupportedOperationException("This TV can't install apps from the phone");
+    }
+
+    /** Whether the TV takes an app straight from this phone; throws what to do on the TV if not. */
+    default void checkSideload() throws IOException {
+        throw new UnsupportedOperationException("This TV can't install apps from the phone");
+    }
+
+    /** Installs a signed package from this phone. */
+    default void sideload(java.io.File pkg) throws IOException {
+        checkSideload();
+    }
+
     /** "volume" (set a level), "mute", "apps", "power". */
     boolean can(String what);
 

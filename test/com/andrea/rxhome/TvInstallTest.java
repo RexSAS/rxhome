@@ -17,6 +17,13 @@ public class TvInstallTest {
         assert TvInstall.pickApk("{\"assets\":[]}", "rxfilms-tv-", "x") == null;
         assert TvInstall.pickApk("not json", "rxfilms-tv-", "x") == null;
 
+        // Samsung: the signed package when there is one.
+        String plain = "{\"name\":\"RxFilms-1.0.1.wgt\",\"browser_download_url\":\"https://z/plain\"}";
+        assert TvInstall.pickWgt("{\"assets\":[" + plain + "]}").equals("https://z/plain");
+        assert TvInstall.pickWgt("{\"assets\":[{\"name\":\"RxFilms-1.0.1-signed.wgt\",\"browser_download_url\":\"https://z/signed\"},"
+            + plain + "]}").equals("https://z/signed");
+        assert TvInstall.pickWgt("{\"assets\":[]}") == null && TvInstall.pickWgt("x") == null;
+
         // Store apps open on the TV's own store page (Amazon on a FireStick, Google Play elsewhere).
         assert TvInstall.storeCommand("com.spotify.tv.android", true)
             .equals("am start -a android.intent.action.VIEW -d 'amzn://apps/android?p=com.spotify.tv.android'");
