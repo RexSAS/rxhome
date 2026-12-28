@@ -29,7 +29,8 @@ public class RemoteActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final AtomicInteger queued = new AtomicInteger();
     private Runnable repeater;
-    private Tv tv;
+    private volatile Tv tv; // replaced when a rescan finds the TV at a new IP
+    private long scannedAt;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -308,13 +309,95 @@ public class RemoteActivity extends Activity {
         queued.incrementAndGet();
         keys.execute(() -> {
             try {
-                k.go();
+                try {
+                    k.go();
+                } catch (IOException e) {
+                    if (!SwitchBot.neverSent(e) || !moved()) throw e;
+                    k.go(); // never reached the old IP, so not a double press
+                }
+            } catch (Philips.Unpaired e) {
+                repair(k, e);
             } catch (IOException e) {
                 fail(e);
             } finally {
                 queued.decrementAndGet();
             }
         });
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean pairing = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** The Philips forgot rxhome: pair again right here (it shows a PIN), then send the key. */
+    private void repair(Key k, IOException why) {
+        if (!pairing.compareAndSet(false, true)) return; // one PIN dialog, however many keys pile up
+        Config cfg = new Config(this);
+        Tvs.Saved s = cfg.active();
+        Philips.Pairing p;
+        try {
+            if (s == null || !s.brand.equals("philips")) throw why;
+            p = Philips.pairRequest(s.ip);
+        } catch (IOException e) {
+            pairing.set(false);
+            fail(e);
+            return;
+        }
+        runOnUiThread(() -> {
+            if (isFinishing()) {
+                pairing.set(false);
+                return;
+            }
+            android.widget.EditText pin = new android.widget.EditText(this);
+            pin.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            pin.setHint("PIN");
+            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("The TV forgot rxhome: type the PIN it shows")
+                .setView(pin)
+                .setPositiveButton("Pair", (d, w) -> keys.execute(() -> {
+                    try {
+                        Philips.pairGrant(s.ip, p, pin.getText().toString());
+                        java.util.List<Tvs.Saved> list = cfg.saved();
+                        for (Tvs.Saved t : list) {
+                            if (!t.uid.equals(s.uid)) continue;
+                            t.auth = p.deviceId;
+                            t.pass = p.authKey;
+                            t.pin = p.certPin;
+                        }
+                        cfg.save(list);
+                        tv = cfg.tv();
+                        toast("Paired with the TV");
+                        k.go();
+                    } catch (IOException e) {
+                        toast(e instanceof Philips.Unpaired ? "Wrong PIN: press the key again to retry" : "Pairing failed: " + e.getMessage());
+                    } finally {
+                        pairing.set(false);
+                    }
+                }))
+                .setNegativeButton("Cancel", (d, w) -> pairing.set(false))
+                .setOnCancelListener(d -> pairing.set(false))
+                .show();
+        });
+    }
+
+    private void toast(String m) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) Toast.makeText(this, m, Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    /** The TV can't be reached: maybe its IP changed (DHCP). Scans (at most every 30 s); true if it moved. */
+    private boolean moved() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        String me = Discovery.wifiIp();
+        if (me == null || now - scannedAt < 30_000) return false;
+        scannedAt = now;
+        runOnUiThread(() -> Toast.makeText(this, "Can't reach the TV: looking for it on the Wi-Fi…", Toast.LENGTH_SHORT).show());
+        Config cfg = new Config(this);
+        String before = Tvs.format(cfg.saved());
+        cfg.foundTvs(Discovery.findTvs(me, cfg.adbKey()));
+        if (before.equals(Tvs.format(cfg.saved()))) return false;
+        System.err.println("rxhome: remote: TV found at a new address, retrying");
+        tv = cfg.tv();
+        return true;
     }
 
     @SuppressLint("ClickableViewAccessibility") // touch drives hold; a plain click (e.g. TalkBack) still presses
@@ -358,7 +441,10 @@ public class RemoteActivity extends Activity {
     }
 
     private void fail(IOException e) {
-        String why = e.getMessage() != null && e.getMessage().startsWith("Pair") ? e.getMessage() : MainActivity.adbError(e);
+        System.err.println("rxhome: remote key failed: " + e);
+        // "...pair again in Settings" and the like say what to do; the rest (dropped connections) mean away.
+        boolean ours = e instanceof Lg.Refused || e.getMessage() != null && e.getMessage().contains("in Settings");
+        String why = ours ? e.getMessage() : MainActivity.adbError(e);
         runOnUiThread(() -> {
             if (!isDestroyed()) Toast.makeText(this, why, Toast.LENGTH_SHORT).show();
         });

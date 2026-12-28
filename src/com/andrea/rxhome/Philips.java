@@ -42,6 +42,13 @@ class Philips implements Screen {
         }
     }
 
+    /** The TV turns down the login: it forgot the pairing (a reset or a software update). */
+    static final class Unpaired extends IOException {
+        Unpaired() {
+            super("The TV doesn't know rxhome any more: pair again in Settings");
+        }
+    }
+
     private static final java.util.Map<Integer, String> KEYS = new java.util.HashMap<>();
     static {
         int[] codes = {19, 20, 21, 22, 23, 3, 4, 82, 85, 89, 90, 24, 25, 164, 178};
@@ -250,7 +257,7 @@ class Philips implements Screen {
             code = send(c, body);
         }
         String reply = drain(c, code);
-        if (code == 401) throw new IOException("The TV doesn't know rxhome any more: pair again in Settings");
+        if (code == 401) throw new Unpaired();
         if (code >= 400) throw new IOException("TV answered HTTP " + code);
         return reply;
     }
