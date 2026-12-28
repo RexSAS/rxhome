@@ -200,8 +200,14 @@ public class RemoteActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Config cfg = new Config(this);
+        if (cfg.away(cfg.active())) {
+            TunnelWatch.keepOff(this, cfg, "using a TV on this Wi-Fi");
+            keys.execute(() -> TunnelWatch.waitOff(this)); // the first keys wait for it
+        }
         if (!tv.hasStick() || !tv.mode().equals("stick")) return; // also runs after switching to STICK (recreate)
         io.execute(() -> {
+            if (cfg.away(cfg.active())) TunnelWatch.waitOff(this);
             if (tv.state() != State.OFF) return; // with a stick, state() is the stick's own
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -213,6 +219,12 @@ public class RemoteActivity extends Activity {
                     .show();
             });
         });
+    }
+
+    @Override
+    protected void onPause() {
+        TunnelWatch.release();
+        super.onPause();
     }
 
     @Override
@@ -389,11 +401,12 @@ public class RemoteActivity extends Activity {
         Config cfg = new Config(this);
         Tvs.Saved a = cfg.active();
         String me = Discovery.wifiIp();
-        if (a == null || me == null || !"1".equals(cfg.get(TunnelWatch.OURS)) || !TunnelWatch.vpnActive(this)) return false;
+        if (a == null || me == null || !TunnelWatch.vpnActive(this)) return false;
+        if (cfg.away(a)) return TunnelWatch.waitOff(this); // keepOff is at it
+        if (!"1".equals(cfg.get(TunnelWatch.OURS))) return false;
         if (!Discovery.sameLan(me, a.ip) && !Discovery.sameLan(me, a.stickIp) && !Discovery.sameLan(me, a.skyIp)) return false;
         TunnelWatch.down(this, cfg, "the TV is on this Wi-Fi");
-        for (int i = 0; i < 10 && TunnelWatch.vpnActive(this); i++) android.os.SystemClock.sleep(500);
-        return !TunnelWatch.vpnActive(this);
+        return TunnelWatch.waitOff(this);
     }
 
     /** The TV can't be reached: maybe its IP changed (DHCP). Scans (at most every 30 s); true if it moved. */

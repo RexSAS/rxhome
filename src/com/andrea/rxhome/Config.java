@@ -179,11 +179,12 @@ final class Config {
 
     /**
      * Devices that are on whenever home is reachable (not the server: it may be off), as "host:port". Every
-     * saved TV, not just the one in use: one answering here means no tunnel, which would cut it off.
+     * saved TV, not just the one in use, but not the ones on another house's Wi-Fi: they don't tell about home.
      */
     java.util.List<String> homeDevices() {
         java.util.List<String> out = new java.util.ArrayList<>();
         for (Tvs.Saved a : saved()) {
+            if (away(a)) continue;
             if (a.hasStick()) out.add(a.stickIp + ":5555");
             if (a.hasSky()) out.add(a.skyIp + ":49160");
             if (!a.ip.isEmpty() && !a.brand.equals("none")) {
@@ -204,6 +205,28 @@ final class Config {
         if (Discovery.anyAnswers(devices, 1500)) return true;
         // Through the tunnel we leave from home, so the whitelist proves nothing.
         return !vpnUp && Server.passes(Server.code(get(SERVER_PUBLIC)));
+    }
+
+    /** This TV is on the Wi-Fi we're on, away from home: only reachable with the tunnel off. */
+    boolean away(Tvs.Saved t) {
+        String host = "";
+        try {
+            host = new java.net.URL(get(SERVER)).getHost();
+        } catch (java.net.MalformedURLException e) {
+            // No server address: no home network to compare with.
+        }
+        return t != null && Tvs.away(t, Discovery.wifiIp(), host);
+    }
+
+    boolean anyAway() {
+        for (Tvs.Saved t : saved()) if (away(t)) return true;
+        return false;
+    }
+
+    /** At another house (anyAway), and this light isn't on its Wi-Fi. */
+    boolean lightNotHere(String name) {
+        String me = Discovery.wifiIp(), ip = Scenes.lights(get(LIGHTS)).get(name);
+        return me != null && ip != null && !Discovery.sameLan(me, ip) && anyAway();
     }
 
     /** For Settings: what was found. */

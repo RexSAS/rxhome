@@ -17,8 +17,8 @@ final class Vpn {
     static final long HANDSHAKE_MS = 5_000;
     static final long DEAD_RETRY_MS = 5 * 60_000;
 
-    /** Settings is in front: the tunnel stays off, or it would carry the TV scan away from this Wi-Fi. */
-    static volatile boolean settingsOpen;
+    /** A screen that needs this Wi-Fi itself is in front (Settings' TV scan, a TV here): see TunnelWatch.keepOff. */
+    static volatile boolean keepOff;
 
     private Vpn() {}
 
@@ -29,7 +29,7 @@ final class Vpn {
 
     /** After a Wi-Fi change: bring the tunnel up only if home is out of reach while you're in our apps. */
     static boolean wantUp(boolean homeAnswers, boolean oursInFront, boolean vpnUp) {
-        return !settingsOpen && !homeAnswers && oursInFront && !vpnUp;
+        return !keepOff && !homeAnswers && oursInFront && !vpnUp;
     }
 
     /** Off after GRACE_MS without rxhome or Jellyfin in front, so a quick hop elsewhere doesn't drop it. */
@@ -38,7 +38,7 @@ final class Vpn {
     }
 
     static boolean shouldStart(boolean homeSeen, boolean serverOn, long now, long lastTry) {
-        return !settingsOpen && !homeSeen && !serverOn && now - lastTry >= RETRY_MS;
+        return !keepOff && !homeSeen && !serverOn && now - lastTry >= RETRY_MS;
     }
 
     /**

@@ -74,6 +74,13 @@ public class TvsTest {
         // Moved before the first scan (seen live: the stick went from .49 to .15): the only FireStick here
         // is ours, as the old single-device scan assumed; the Philips by its certificate.
         Tvs.Saved moved = Tvs.migrate("1.1.1.49", "1.1.1.221", "u", "p", "c", "m");
+        // Another house's TV: on the phone's Wi-Fi, which isn't the server's.
+        Tvs.Saved there = new Tvs.Saved();
+        there.stickIp = "10.64.154.253";
+        assert Tvs.away(there, "10.64.154.89", "192.168.1.15");
+        assert !Tvs.away(there, "192.168.1.20", "192.168.1.15") && !Tvs.away(there, null, "192.168.1.15"); // home; no Wi-Fi
+        there.stickIp = "192.168.1.49";
+        assert !Tvs.away(there, "192.168.1.20", "192.168.1.15"); // home's own TV
         m = Tvs.match(Arrays.asList(moved), Arrays.asList(found("philips", "1.1.1.99", "pin:c"), found("firetv", "1.1.1.15", "SER")));
         assert m.size() == 1 && moved.ip.equals("1.1.1.99");
         assert moved.stickId.equals("SER") && moved.stickIp.equals("1.1.1.15");

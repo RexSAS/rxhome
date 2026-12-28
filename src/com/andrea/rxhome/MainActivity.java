@@ -33,7 +33,7 @@ import org.json.JSONObject;
 /** The one screen: server, TV, lights, scenes. Paints last-known state at once, then checks each device. */
 public class MainActivity extends Activity {
 
-    static final String AWAY = "Can't reach it: not on home Wi-Fi or WireGuard";
+    static final String AWAY = "Can't reach it: not on home Wi-Fi or WireGuard", NOT_HERE = "Not available from here";
 
     private final ExecutorService io = Executors.newCachedThreadPool();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -85,7 +85,9 @@ public class MainActivity extends Activity {
                 new SplashView(this).play((android.view.ViewGroup) getWindow().getDecorView());
             }
         }
-        refresh();
+        if (tvsAsked) refresh();
+        else checkAll();
+        tvsAsked = true;
         onScreen = this;
         maybeCheckUpdate();
         main.removeCallbacks(autoUpdate);
@@ -195,7 +197,7 @@ public class MainActivity extends Activity {
         h.addView(clock);
         TextView refresh = Ui.text(this, "  ↻", 22, Ui.TEXT, false);
         refresh.setContentDescription("Refresh");
-        refresh.setOnClickListener(v -> { Ui.haptic(v); refresh(); });
+        refresh.setOnClickListener(v -> { Ui.haptic(v); checkAll(); });
         h.addView(refresh);
         TextView settings = Ui.text(this, "  ⚙", 22, Ui.TEXT, false);
         settings.setContentDescription("Settings");
@@ -553,8 +555,17 @@ public class MainActivity extends Activity {
             return cfg.tv(saved);
         }
 
+        /** At another house: this TV isn't there. Said steadily, whether the tunnel is on (for the server) or off. */
+        boolean notHere() {
+            return elsewhere && saved != null && !cfg.away(saved);
+        }
+
         /** Remote and Apps work on the TV in use: this one, from now on. */
         void open(Class<?> screen) {
+            if (notHere()) {
+                toast(NOT_HERE);
+                return;
+            }
             cfg.setActive(saved.uid);
             startActivity(new Intent(MainActivity.this, screen));
         }
@@ -562,7 +573,7 @@ public class MainActivity extends Activity {
         /** A TV alone goes silent when off (LG, Philips): if other home devices answer, it's off, not away. */
         boolean silentMeansOff() {
             Tv tv = tv();
-            return last == State.UNREACHABLE && homeSeen && tv.hasScreen() && !tv.hasStick();
+            return last == State.UNREACHABLE && homeSeen && !notHere() && tv.hasScreen() && !tv.hasStick();
         }
 
         void show(State s) {
@@ -571,7 +582,7 @@ public class MainActivity extends Activity {
             Tv tv = tv(); // a TV's state is its own; on its own, a FireStick's or Sky box's
             String who = tv.hasScreen() ? "" : tv.hasStick() ? " · FireStick" : " · Sky";
             Ui.setText(status, s == State.ON ? "On" + who
-                : s == State.OFF ? (tv.hasScreen() ? "Off" : "Standby" + who) : AWAY);
+                : s == State.OFF ? (tv.hasScreen() ? "Off" : "Standby" + who) : notHere() ? NOT_HERE : AWAY);
             status.setTextColor(s == State.ON ? Ui.GREEN : s == State.OFF ? Ui.RED : Ui.DIM);
             ring.set(s == State.ON ? StatusRing.ON : s == State.OFF ? StatusRing.OFF : StatusRing.UNKNOWN);
             Ui.reachable(tile, s != State.UNREACHABLE);
@@ -579,11 +590,21 @@ public class MainActivity extends Activity {
 
         void power(View v) {
             Ui.haptic(v);
+            if (notHere()) {
+                toast(NOT_HERE);
+                return;
+            }
             Ui.burst(v);
             byHand(sc -> Scenes.usesTv(sc, saved.name, !cards.isEmpty() && cards.get(0) == this));
             status.setText("…");
             Tv tv = tv();
+            boolean away = cfg.away(saved);
+            if (away) {
+                holdTunnel(11_000); // until the last re-check below
+                if (vpnActive()) TunnelWatch.down(MainActivity.this, cfg, "using a TV on this Wi-Fi");
+            }
             io.execute(() -> {
+                if (away) TunnelWatch.waitOff(MainActivity.this);
                 try {
                     tv.togglePower(tv.state());
                 } catch (IOException e) {
@@ -613,6 +634,7 @@ public class MainActivity extends Activity {
         JSONObject info;
         final Tapo tapo;
         final String name;
+        final TextView label;
         boolean updating;
         String problem;
 
@@ -622,7 +644,8 @@ public class MainActivity extends Activity {
             view = new LinearLayout(MainActivity.this);
             view.setGravity(Gravity.CENTER_VERTICAL);
             view.setPadding(0, Ui.dp(MainActivity.this, 6), 0, Ui.dp(MainActivity.this, 6));
-            view.addView(Ui.text(MainActivity.this, name, 15, Ui.TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
+            label = Ui.text(MainActivity.this, name, 15, Ui.TEXT, false);
+            view.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
             bar = new SeekBar(MainActivity.this);
             bar.setMax(100);
             bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.RED));
@@ -763,7 +786,22 @@ public class MainActivity extends Activity {
         }
 
         /** Background: read the light's state. */
+        /** Not a light of the house we're at: greyed and off-limits until we're back. */
+        void here(boolean yes) {
+            Ui.setText(label, yes ? name : name + " · " + NOT_HERE);
+            toggle.setEnabled(yes);
+            bar.setEnabled(yes);
+            dot.setEnabled(yes);
+            if (!yes) Ui.reachable(view, false);
+        }
+
         void load() {
+            boolean here = !cfg.lightNotHere(name);
+            ui(() -> here(here));
+            if (!here) {
+                problem = NOT_HERE;
+                return;
+            }
             try {
                 JSONObject i = tapo.info();
                 info = i;
@@ -1279,6 +1317,7 @@ public class MainActivity extends Activity {
         android.animation.ValueAnimator shimmer = Ui.shimmer(b);
         SceneRunner runner = SceneTimer.runner(cfg, plan, this::askWhat, () -> ui(() -> startActivity(new Intent(this, RemoteActivity.class))));
         io.execute(() -> {
+            if (SceneTimer.clearTunnel(this, cfg, todo)) ui(() -> holdTunnel(Vpn.RETRY_MS));
             int[] r = runner.run(todo);
             ui(() -> {
                 shimmer.cancel();
@@ -1294,6 +1333,34 @@ public class MainActivity extends Activity {
     }
 
     // --- refresh ---
+
+    private boolean elsewhere; // at another house, on the Wi-Fi of a saved TV: home's TVs and lights aren't here
+    private boolean tvsAsked; // since this screen opened
+    private final java.util.Set<String> tvsLogged = new java.util.HashSet<>(); // then only changes are logged
+
+    /**
+     * Everything asked anew. Away from home the TVs of this Wi-Fi answer only with the tunnel off and the server
+     * only with it on: so off first, and once the TVs have answered refresh() brings it up for the server.
+     */
+    private void checkAll() {
+        if (!vpnActive() || !cfg.anyAway()) {
+            refresh();
+            return;
+        }
+        TunnelWatch.down(this, cfg, "checking the TVs on this Wi-Fi");
+        io.execute(() -> {
+            TunnelWatch.waitOff(this);
+            ui(() -> {
+                holdTunnel(0);
+                refresh();
+            });
+        });
+    }
+
+    /** The tunnel may come up again in ms from now, not before. */
+    private void holdTunnel(long ms) {
+        vpnTriedAt = android.os.SystemClock.elapsedRealtime() - Vpn.RETRY_MS + ms;
+    }
 
     private void refresh() {
         int gen = ++generation;
@@ -1327,12 +1394,24 @@ public class MainActivity extends Activity {
             String stats = stats(server, pub);
             ui(() -> { if (gen == generation && statsChecks.current(mid)) showStats(stats, true); });
         });
+        elsewhere = cfg.anyAway();
         tvCards();
         if (cards.isEmpty()) genStick = State.UNREACHABLE; // nothing to ask: home is told by the rest
         int[] pending = {cards.size()};
         State[] best = {State.UNREACHABLE};
         for (TvCard c : cards) {
             Tv tv = c.tv();
+            boolean away = cfg.away(c.saved);
+            if (c.notHere()) {
+                c.show(State.UNREACHABLE);
+                if (--pending[0] == 0) genStick = best[0];
+                continue;
+            }
+            if (away && vpn) { // can't be asked through the tunnel: stays as it was before it
+                if (c.last != State.UNREACHABLE) best[0] = c.last;
+                if (--pending[0] == 0) genStick = best[0];
+                continue;
+            }
             tv.onKeyPrompt(() -> ui(() -> {
                 Ui.reachable(c.tile, true);
                 c.status.setText("On the TV: tick \"Always allow\", then Allow");
@@ -1355,7 +1434,12 @@ public class MainActivity extends Activity {
                 String w = why;
                 ui(() -> {
                     if (gen != generation) return;
-                    c.show(sh);
+                    boolean kept = away && vpnActive(); // the tunnel came up while asking
+                    if (sh != c.last || !tvsLogged.contains(c.saved.uid)) {
+                        tvsLogged.add(c.saved.uid);
+                        System.err.println("rxhome: TV " + c.saved.name + (away ? " (on this Wi-Fi)" : "") + ": " + sh + (kept ? ", ignored: tunnel up" : ""));
+                    }
+                    if (!kept) c.show(sh);
                     if (w != null) c.status.setText(w);
                     if (st != State.UNREACHABLE) best[0] = st; // home if any TV answers
                     if (--pending[0] == 0) {
@@ -1378,7 +1462,8 @@ public class MainActivity extends Activity {
         if (genServer == null || genStick == null || genHome == null) return;
         long now = android.os.SystemClock.elapsedRealtime();
         boolean missing = genServer == State.UNREACHABLE || genStick == State.UNREACHABLE;
-        if (missing && now - scannedAt > 60_000) {
+        boolean tvHere = genStick != State.UNREACHABLE && cfg.anyAway(); // another house, its TV found: nothing to look for
+        if (missing && !tvHere && now - scannedAt > 60_000) {
             scannedAt = now;
             State server = genServer, stick = genStick;
             io.execute(() -> {
@@ -1429,7 +1514,7 @@ public class MainActivity extends Activity {
         showServer(State.UNREACHABLE, false);
         if (!probing) probeTunnel(0, 0);
         main.postDelayed(() -> {
-            if (isDestroyed() || vpnActive() || Vpn.settingsOpen) return;
+            if (isDestroyed() || vpnActive() || Vpn.keepOff) return;
             System.err.println("rxhome-vpn: no VPN 6 s after asking");
             vpnNote = "WireGuard didn't start: set its battery use to Unrestricted (Settings → Apps → WireGuard → Battery) and turn on \"Allow remote control apps\" in WireGuard";
             showServer(State.UNREACHABLE, false);

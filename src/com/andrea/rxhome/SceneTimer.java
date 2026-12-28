@@ -84,6 +84,18 @@ public class SceneTimer extends Service {
         return PendingIntent.getForegroundService(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** Background: a scene with a TV of this Wi-Fi, away from home, needs the tunnel off; true if it was dropped. */
+    static boolean clearTunnel(Context c, Config cfg, Scenes.Scene scene) {
+        if (!TunnelWatch.vpnActive(c)) return false;
+        List<Tvs.Saved> tvs = cfg.saved();
+        for (int i = 0; i < tvs.size(); i++) {
+            if (!cfg.away(tvs.get(i)) || !Scenes.usesTv(scene, tvs.get(i).name, i == 0)) continue;
+            TunnelWatch.down(c, cfg, "a scene uses a TV on this Wi-Fi");
+            return TunnelWatch.waitOff(c);
+        }
+        return false;
+    }
+
     /** The same runner a tap builds; ask and openRemote are what the caller can do (none from a timer). */
     static SceneRunner runner(Config cfg, Scenes.Plan p, SceneRunner.Ask ask, Runnable openRemote) {
         String server = cfg.get(Config.SERVER), pub = cfg.get(Config.SERVER_PUBLIC);
@@ -128,6 +140,7 @@ public class SceneTimer extends Service {
                 if (!scene.name.equals(name)) continue;
                 Scenes.Plan p = Scenes.plan(scene, all, active(cfg), cfg.lights().keySet());
                 // No one to ask from a timer: a "choose when run" step is skipped.
+                clearTunnel(this, cfg, p.todo);
                 int[] r = runner(cfg, p, pkg -> null, () -> {}).run(p.todo);
                 cfg.prefs.edit().putString(Config.SCENES_ACTIVE, String.join("\n", p.activeAfter)).commit(); // on disk before the run ends
                 System.err.println("rxhome-timer: " + name + (p.turningOff ? " off" : " on") + ", " + r[0] + "/" + r[1]

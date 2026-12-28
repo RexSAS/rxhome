@@ -37,6 +37,15 @@ final class Tvs {
 
     private Tvs() {}
 
+    /**
+     * On this Wi-Fi (me = the phone's address, null = none), and it isn't home's (the server's network): the
+     * tunnel cuts such a TV off, while the server needs the tunnel, so the two are never reached together.
+     */
+    static boolean away(Saved t, String me, String serverHost) {
+        return me != null && !Discovery.sameLan(me, serverHost)
+            && (Discovery.sameLan(me, t.ip) || Discovery.sameLan(me, t.stickIp) || Discovery.sameLan(me, t.skyIp));
+    }
+
     static List<Saved> parse(String json) {
         List<Saved> out = new ArrayList<>();
         try {

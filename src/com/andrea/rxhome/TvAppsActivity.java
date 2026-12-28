@@ -45,6 +45,7 @@ public class TvAppsActivity extends Activity {
         tv = cfg.tv();
         Tvs.Saved active = cfg.active();
         tvId = active == null ? "" : active.uid;
+        if (cfg.away(active)) io.execute(() -> TunnelWatch.waitOff(this)); // onResume drops it: the TV is asked after
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -90,6 +91,18 @@ public class TvAppsActivity extends Activity {
         ScrollView s = new ScrollView(this);
         s.addView(col);
         setContentView(s);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (cfg.away(cfg.active())) TunnelWatch.keepOff(this, cfg, "using a TV on this Wi-Fi");
+    }
+
+    @Override
+    protected void onPause() {
+        TunnelWatch.release();
+        super.onPause();
     }
 
     /** The TV's installed apps, one button each. */

@@ -108,6 +108,8 @@ public class TunnelWatch extends Service {
     private void recheck() {
         boolean front = oursInFront();
         boolean vpn = vpnActive(this);
+        // TVs of this Wi-Fi to ask first, tunnel off: the home screen does, then brings it up itself.
+        if (front && !Vpn.JELLYFIN.equals(foreground()) && cfg.anyAway()) return;
         java.util.List<String> home = cfg.homeDevices();
         try {
             URL u = new URL(cfg.get(Config.SERVER));
@@ -167,6 +169,36 @@ public class TunnelWatch extends Service {
             if (e.getEventType() == UsageEvents.Event.ACTIVITY_RESUMED) last = e.getPackageName();
         }
         return last;
+    }
+
+    private static final Handler GUARD = new Handler(Looper.getMainLooper());
+
+    /**
+     * From a screen's onResume: the tunnel goes off and stays off until release(). Repeats, because a tunnel
+     * asked for just before takes seconds to come up.
+     */
+    static void keepOff(Context c, Config cfg, String why) {
+        Vpn.keepOff = true;
+        Context app = c.getApplicationContext();
+        GUARD.removeCallbacksAndMessages(null);
+        new Runnable() {
+            @Override public void run() {
+                if (vpnActive(app)) down(app, cfg, why);
+                GUARD.postDelayed(this, 1000);
+            }
+        }.run();
+    }
+
+    /** From its onPause; the home screen brings the tunnel back if the server needs it. */
+    static void release() {
+        Vpn.keepOff = false;
+        GUARD.removeCallbacksAndMessages(null);
+    }
+
+    /** Background: waits (5 s at most) for a tunnel being switched off; true once it's down. */
+    static boolean waitOff(Context c) {
+        for (int i = 0; i < 25 && vpnActive(c); i++) SystemClock.sleep(200);
+        return !vpnActive(c);
     }
 
     /** True if Android has a VPN up (any app's). */
