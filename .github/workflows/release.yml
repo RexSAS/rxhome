@@ -1,0 +1,57 @@
+# Builds and tests rxhome; with the SIGNING_KEYSTORE secret set (base64 of signing.keystore), also publishes
+# release v<commit count>, which rxhome on the phone offers to install. Same result as release.sh on the PC.
+name: release
+on:
+  push:
+    branches: [claude/zealous-ramanujan-ietsw3]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version is the commit count
+      - name: Tools where the scripts look for them
+        run: |
+          mkdir -p ~/.local/opt
+          ln -s "$ANDROID_HOME" ~/.local/opt/android-sdk
+          ln -s "$JAVA_HOME_17_X64" ~/.local/opt/jdk17
+          [ -d "$ANDROID_HOME/build-tools/34.0.0" ] && [ -d "$ANDROID_HOME/platforms/android-34" ] ||
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          d=~/.gradle/caches/modules-2/files-2.1/org.json/json/20240303/ci
+          mkdir -p "$d"
+          curl -sfLo "$d/json-20240303.jar" https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
+      - name: Test
+        run: ./test.sh
+      - name: Signing key
+        id: key
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE" ]; then
+            printf %s "$SIGNING_KEYSTORE" | base64 -di > signing.keystore
+            echo "there=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No SIGNING_KEYSTORE secret: built and tested only, nothing published"
+          fi
+      - name: Build
+        run: ./build.sh
+      - name: Publish
+        if: steps.key.outputs.there == 'yes'
+        run: |
+          signer() { ~/.local/opt/android-sdk/build-tools/34.0.0/apksigner verify --print-certs "$1" | grep -m1 'certificate SHA-256'; }
+          mkdir last && gh release download --pattern '*.apk' --dir last
+          new=$(signer build/rxhome.apk) && old=$(signer last/rxhome.apk)
+          if [ -z "$new" ] || [ "$new" != "$old" ]; then
+            echo "::error::Not the key of the last release: phones would refuse this update"
+            exit 1
+          fi
+          v="v$(git rev-list --count HEAD)"
+          gh release create "$v" build/rxhome.apk --target "$GITHUB_SHA" --title "$v" --notes "$(git log -1 --format=%s)"

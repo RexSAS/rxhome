@@ -32,6 +32,9 @@ rxhome updates itself from this repo's GitHub releases, like rxVision. To ship a
 ./release.sh        # builds, pushes, creates release v<commit count> with the APK
 ```
 
+Or on GitHub (`.github/workflows/release.yml`), once the signing key is saved as a repository secret:
+`base64 signing.keystore | gh secret set SIGNING_KEYSTORE`.
+
 When rxhome next opens (it checks at most once an hour) it asks to update, shows the download progress, then
 Android's install confirmation (the first time, Android asks to allow installs from rxhome).
 
