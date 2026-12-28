@@ -252,6 +252,14 @@ class Tv {
         return need().install(name);
     }
 
+    void checkSideload() throws IOException {
+        need().checkSideload();
+    }
+
+    void sideload(java.io.File pkg) throws IOException {
+        need().sideload(pkg);
+    }
+
     // --- installing apps (the FireStick's) ---
 
     String[] packages() throws IOException {

@@ -37,8 +37,11 @@ class Samsung implements Screen {
         for (int i = 0; i < codes.length; i++) KEYS.put(codes[i], "KEY_" + names[i]);
     }
 
-    /** Installed from a computer, not Samsung's store: found and opened when there, never offered. */
-    private static final List<String> SIDELOADED = java.util.Arrays.asList("RxFilms", "Jellyfin", "Jellyfin 2", "TizenBrew");
+    static final String RXFILMS = "RxFilms";
+    private static final String RXFILMS_PACKAGE = "RxFilmsTV0";
+
+    /** Not in Samsung's store: found and opened when there; only RxFilms is offered (see sideload). */
+    private static final List<String> SIDELOADED = java.util.Arrays.asList(RXFILMS, "Jellyfin", "Jellyfin 2", "TizenBrew");
 
     /**
      * {name, id, newer ids...} of apps to look for and offer. Newer TVs won't list their apps, only answer
@@ -71,7 +74,7 @@ class Samsung implements Screen {
         {"Xbox", "3202203026799"},
         {"SmartThings", "3201710015016", "3201910019378"},
         {"Internet", "org.tizen.browser", "3201907018784", "3202010022079"},
-        {"RxFilms", "RxFilmsTV0.RxFilms"},
+        {RXFILMS, RXFILMS_PACKAGE + ".RxFilms"},
         {"Jellyfin", "AprZAARz4r.Jellyfin"},
         {"Jellyfin 2", "JepZAARz4r.Jellyfin"}, // jellyfin-tizen-builds' "secondary" build
         {"TizenBrew", "xvvl3S1bvH.TizenBrewStandalone"},
@@ -79,7 +82,7 @@ class Samsung implements Screen {
 
     private static final int PAIR_WAIT_MS = 30000, TIMEOUT_MS = 4000;
     String rest; // the info page; tests point it at a fake
-    int installWaitMs = 60000;
+    int installWaitMs = 60000, sdbPort = 26101;
     private boolean wontList; // this TV ignored the app list request once: don't wait for it again
     private volatile List<String> addable = new ArrayList<>();
     private final Map<String, Integer> types = new java.util.concurrent.ConcurrentHashMap<>();
@@ -187,7 +190,9 @@ class Samsung implements Screen {
         for (String[] k : KNOWN) {
             if (java.util.Collections.disjoint(ids, java.util.Arrays.asList(k).subList(1, k.length))) missing.add(k[0]);
         }
+        boolean rxfilms = missing.contains(RXFILMS);
         missing.removeAll(SIDELOADED);
+        if (rxfilms) missing.add(0, RXFILMS);
         addable = missing;
         return listed;
     }
@@ -220,14 +225,16 @@ class Samsung implements Screen {
             for (String[] k : KNOWN) asked.add(pool.submit(() -> installedId(k)));
             List<String[]> there = new ArrayList<>();
             List<String> missing = new ArrayList<>();
-            boolean answered = false;
+            boolean answered = false, rxfilms = false;
             for (int i = 0; i < KNOWN.length; i++) {
                 String found = asked.get(i).get(); // null = no answer, "" = not there
                 answered |= found != null;
                 if (found != null && !found.isEmpty()) there.add(new String[] {found, KNOWN[i][0]});
+                else if (found != null && KNOWN[i][0].equals(RXFILMS)) rxfilms = true;
                 else if (found != null && !SIDELOADED.contains(KNOWN[i][0])) missing.add(KNOWN[i][0]);
             }
             if (!answered) throw new IOException("The TV doesn't answer: switch it on, with the phone on its Wi-Fi");
+            if (rxfilms) missing.add(0, RXFILMS);
             addable = missing;
             return there;
         } catch (InterruptedException e) {
@@ -299,6 +306,71 @@ class Samsung implements Screen {
             return false;
         }
         throw new IOException("Unknown app: " + name);
+    }
+
+    /** The TV takes apps only from the one address set in its Developer mode: throws what to do if that isn't this phone. */
+    @Override
+    public void checkSideload() throws IOException {
+        String json = fetch(rest), me;
+        if (parseInfo(json) == null) throw new IOException("the TV doesn't answer: switch it on");
+        try (java.net.DatagramSocket s = new java.net.DatagramSocket()) {
+            s.connect(new java.net.InetSocketAddress(host(ip), 8001)); // sends nothing: only picks the way there
+            me = s.getLocalAddress().getHostAddress();
+        }
+        if (!developer(json, me)) {
+            throw new IOException("the TV must first accept apps from this phone.\n\nOn the TV: open Apps, type 12345 on the remote, "
+                + "switch Developer mode On, set Host PC IP to " + me + ", then hold the remote's power button until the TV restarts.");
+        }
+    }
+
+    /** Developer mode is on, for this address. */
+    static boolean developer(String json, String me) {
+        try {
+            JSONObject d = new JSONObject(json).getJSONObject("device");
+            return d.optString("developerMode").equals("1") && d.optString("developerIP").equals(me);
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
+    /** Installs RxFilms' signed package as Tizen Studio does: over sdb (ADB without keys, port 26101). */
+    @Override
+    public void sideload(java.io.File wgt) throws IOException {
+        if (!signed(wgt)) throw new IOException("this RxFilms download isn't signed, and Samsung TVs only take signed apps");
+        Adb sdb = new Adb(host(ip), sdbPort, null);
+        String said;
+        try {
+            String path = "/home/owner/share/tmp/sdk_tools/rxfilms.wgt";
+            sdb.push(wgt, path, 30000);
+            said = sdb.open("shell:0 vd_appinstall " + RXFILMS_PACKAGE + " " + path, 10000)
+                .readUntil(x -> x.contains("spend time"), 120000);
+        } finally {
+            sdb.close();
+        }
+        if (said.contains("failed")) throw new IOException("the TV refused it: " + refusal(said));
+        for (String[] k : KNOWN) {
+            if (!k[0].equals(RXFILMS)) continue;
+            String id = installedId(k);
+            if (id == null || id.isEmpty()) throw new IOException("the TV didn't install it: " + refusal(said));
+        }
+    }
+
+    /** The line of the installer's output that says why. */
+    static String refusal(String said) {
+        String last = "no reason given";
+        for (String line : said.split("[\\r\\n]+")) {
+            if (line.contains("failed")) return line.trim();
+            if (!line.trim().isEmpty()) last = line.trim();
+        }
+        return last;
+    }
+
+    static boolean signed(java.io.File wgt) {
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(wgt)) {
+            return z.getEntry("author-signature.xml") != null && z.getEntry("signature1.xml") != null;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     @Override

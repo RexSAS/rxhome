@@ -117,6 +117,20 @@ class Adb {
             }
         }
 
+        /** What it says until done accepts it, or the stream ends. */
+        String readUntil(java.util.function.Predicate<String> done, int timeoutMs) throws IOException {
+            socket.setSoTimeout(timeoutMs);
+            while (!done.test(pending.toString())) {
+                Msg m = read();
+                if (m.arg1 != local) continue;
+                if (m.cmd == CLSE) break;
+                take(m);
+            }
+            String out = pending.toString();
+            pending.setLength(0);
+            return out;
+        }
+
         /** Everything the command still says, until it ends. */
         String readAll(int timeoutMs) throws IOException {
             socket.setSoTimeout(timeoutMs);
@@ -139,6 +153,27 @@ class Adb {
                 throw new IOException("Stream closed by the TV");
             }
         }
+    }
+
+    /** Copies a file onto the device ("sync:" SEND). */
+    synchronized void push(java.io.File from, String to, int timeoutMs) throws IOException {
+        Stream s = open("sync:", timeoutMs);
+        byte[] target = (to + ",33188").getBytes(StandardCharsets.UTF_8); // 0100644
+        s.write(sync("SEND", target.length, target, target.length), 8 + target.length, timeoutMs);
+        byte[] buf = new byte[64 * 1024];
+        try (java.io.InputStream f = new java.io.FileInputStream(from)) {
+            for (int n; (n = f.read(buf)) > 0; ) s.write(sync("DATA", n, buf, n), 8 + n, timeoutMs);
+        }
+        s.write(sync("DONE", (int) (System.currentTimeMillis() / 1000), buf, 0), 8, timeoutMs);
+        String reply = s.readUntil(x -> x.length() >= 8, timeoutMs);
+        if (!reply.startsWith("OKAY")) {
+            throw new IOException("the TV didn't take the file" + (reply.length() > 8 ? ": " + reply.substring(8) : ""));
+        }
+    }
+
+    private static byte[] sync(String id, int number, byte[] data, int len) {
+        return ByteBuffer.allocate(8 + len).order(ByteOrder.LITTLE_ENDIAN).put(id.getBytes(StandardCharsets.US_ASCII))
+            .putInt(number).put(data, 0, len).array();
     }
 
     private int peerMax = MAXDATA;

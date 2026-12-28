@@ -11,6 +11,7 @@ import org.json.JSONObject;
 final class TvInstall {
 
     static final String RXFILMS_RELEASES = "https://api.github.com/repos/RexSAS/RxFilms-Tv-AppInstaller/releases/latest",
+        RXFILMS_SAMSUNG_RELEASES = "https://api.github.com/repos/RexSAS/RxFilms-Samsung-TV/releases/latest",
         SMARTTUBE_RELEASES = "https://api.github.com/repos/yuliskov/SmartTube/releases/latest";
     static final String RXFILMS_APK = "rxfilms-tv-", SMARTTUBE_APK = "SmartTube_stable";
     /** The official YouTube apps: Fire TV's, then Android TV's. */
@@ -32,6 +33,23 @@ final class TvInstall {
                 else if (!name.matches(".*(arm64|armeabi|x86|mips).*")) any = url; // one APK for all
             }
             return universal != null ? universal : any;
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** From a GitHub release: the Samsung package, the "-signed" one if there is one; null if none. */
+    static String pickWgt(String releaseJson) {
+        try {
+            JSONArray assets = new JSONObject(releaseJson).optJSONArray("assets");
+            String any = null;
+            for (int i = 0; assets != null && i < assets.length(); i++) {
+                String name = assets.getJSONObject(i).optString("name"), url = assets.getJSONObject(i).optString("browser_download_url");
+                if (!name.endsWith(".wgt") || url.isEmpty()) continue;
+                if (name.endsWith("-signed.wgt")) return url;
+                any = url;
+            }
+            return any;
         } catch (JSONException e) {
             return null;
         }

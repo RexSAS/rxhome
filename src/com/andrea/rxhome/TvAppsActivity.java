@@ -130,9 +130,41 @@ public class TvAppsActivity extends Activity {
                         Ui.haptic(v);
                         addToTv(col, b, name);
                     });
+                    if (name.equals(Samsung.RXFILMS)) askRxFilms(b);
                 }
             });
         });
+    }
+
+    /** RxFilms isn't on this TV: asks once per TV; the button stays for later. */
+    private void askRxFilms(TextView b) {
+        Ui.style(b, true);
+        String key = "asked_rxfilms_" + tvId;
+        if (!cfg.get(key).isEmpty()) return;
+        cfg.put(key, "1");
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Install RxFilms on this TV?")
+            .setMessage("RxFilms isn't on this TV yet.")
+            .setPositiveButton("Install", (d, w) -> b.performClick())
+            .setNegativeButton("Not now", null)
+            .show();
+    }
+
+    /** RxFilms' latest Samsung release → this phone → the TV (it isn't in Samsung's store). */
+    private void sideloadRxFilms(TextView b) throws IOException {
+        tv.checkSideload();
+        byte[] json = fetch(TvInstall.RXFILMS_SAMSUNG_RELEASES);
+        if (json == null) throw new IOException("GitHub didn't answer");
+        String url = TvInstall.pickWgt(new String(json, "UTF-8"));
+        if (url == null) throw new IOException("no RxFilms download for Samsung TVs");
+        java.io.File f = new java.io.File(getCacheDir(), "tv-install.wgt");
+        try {
+            save(url, f, pct -> runOnUiThread(() -> b.setText("DOWNLOADING RXFILMS… " + pct + "%")));
+            runOnUiThread(() -> b.setText("INSTALLING ON THE TV…"));
+            tv.sideload(f);
+        } finally {
+            f.delete();
+        }
     }
 
     private TextView tvAppButton(LinearLayout col, String label) {
@@ -149,19 +181,26 @@ public class TvAppsActivity extends Activity {
         b.setText("INSTALLING " + name.toUpperCase() + "…");
         pictures.execute(() -> { // not io: it can take a minute, and the other apps should still open
             boolean there = false;
-            String msg;
+            String msg, failed = null;
             try {
-                there = tv.installOnTv(name);
+                if (name.equals(Samsung.RXFILMS)) {
+                    sideloadRxFilms(b);
+                    there = true;
+                } else {
+                    there = tv.installOnTv(name);
+                }
                 msg = there ? name + " is installed on the TV"
                     : "Asked the TV to install " + name + ": look at the TV, it may want you to confirm";
             } catch (IOException | RuntimeException e) {
-                msg = "Couldn't install " + name + ": " + e.getMessage();
+                msg = null;
+                failed = "Couldn't install " + name + ": " + e.getMessage();
             }
             boolean ok = there;
-            String m = msg;
+            String m = msg, why = failed;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
-                Toast.makeText(this, m, Toast.LENGTH_LONG).show();
+                if (why == null) Toast.makeText(this, m, Toast.LENGTH_LONG).show();
+                else new android.app.AlertDialog.Builder(this).setMessage(why).setPositiveButton("OK", null).show(); // can be steps to follow
                 b.setEnabled(true);
                 b.setText("+ " + name);
                 if (!ok) return;

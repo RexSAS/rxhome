@@ -8,6 +8,79 @@ public class SamsungTest {
 
     static final String CONNECTED = "{\"data\":{\"clients\":[],\"id\":\"x\",\"token\":\"12345678\"},\"event\":\"ms.channel.connect\"}";
 
+    /** What went wrong, null = installed. */
+    static String sideload(Samsung s, java.io.File wgt) {
+        try {
+            s.sideload(wgt);
+            return null;
+        } catch (java.io.IOException e) {
+            return e.getMessage();
+        }
+    }
+
+    static void wgt(java.io.File f, boolean signed) throws Exception {
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(f))) {
+            byte[] noise = new byte[150000];
+            new java.util.Random(1).nextBytes(noise);
+            z.putNextEntry(new java.util.zip.ZipEntry("index.html"));
+            z.write(noise);
+            if (!signed) return;
+            z.putNextEntry(new java.util.zip.ZipEntry("author-signature.xml"));
+            z.putNextEntry(new java.util.zip.ZipEntry("signature1.xml"));
+        }
+    }
+
+    /** A TV's sdbd: takes a pushed file, then answers vd_appinstall without closing the stream. */
+    static void sdbd(java.net.Socket c, java.io.ByteArrayOutputStream got, String[] said, java.util.Set<String> there) throws Exception {
+        java.io.DataInputStream in = new java.io.DataInputStream(c.getInputStream());
+        java.io.ByteArrayOutputStream stream = new java.io.ByteArrayOutputStream();
+        while (true) {
+            byte[] h = new byte[24];
+            in.readFully(h);
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(h).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            String cmd = new String(h, 0, 4, "US-ASCII");
+            int id = b.getInt(4);
+            byte[] p = new byte[b.getInt(12)];
+            in.readFully(p);
+            if (cmd.equals("CNXN")) msg(c, "CNXN", 0x01000000, 4096, "device::".getBytes());
+            if (cmd.equals("OPEN")) {
+                msg(c, "OKAY", 7, id, new byte[0]);
+                String service = new String(p, "UTF-8").trim();
+                if (service.startsWith("shell:")) {
+                    assert service.equals("shell:0 vd_appinstall RxFilmsTV0 /home/owner/share/tmp/sdk_tools/rxfilms.wgt") : service;
+                    if (said[0].contains("completed")) there.add("RxFilmsTV0.RxFilms");
+                    msg(c, "WRTE", 7, id, said[0].getBytes("UTF-8"));
+                }
+            }
+            if (cmd.equals("WRTE")) {
+                assert p.length <= 4096;
+                stream.write(p);
+                msg(c, "OKAY", 7, id, new byte[0]);
+                byte[] all = stream.toByteArray();
+                java.nio.ByteBuffer s = java.nio.ByteBuffer.wrap(all).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                got.reset();
+                for (int i = 0; i + 8 <= all.length; ) {
+                    String what = new String(all, i, 4, "US-ASCII");
+                    int n = s.getInt(i + 4);
+                    if (what.equals("DONE")) {
+                        msg(c, "WRTE", 7, id, "OKAY\0\0\0\0".getBytes());
+                        break;
+                    }
+                    if (i + 8 + n > all.length) break;
+                    if (what.equals("DATA")) got.write(all, i + 8, n);
+                    i += 8 + n;
+                }
+            }
+        }
+    }
+
+    static void msg(java.net.Socket c, String cmd, int a, int b, byte[] data) throws Exception {
+        java.nio.ByteBuffer m = java.nio.ByteBuffer.allocate(24 + data.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        m.put(cmd.getBytes("US-ASCII")).putInt(a).putInt(b).putInt(data.length).putInt(0).putInt(0).put(data);
+        c.getOutputStream().write(m.array());
+        c.getOutputStream().flush();
+    }
+
     public static void main(String[] a) throws Exception {
         JSONObject k = new JSONObject(Samsung.keyMessage(19));
         assert k.getString("method").equals("ms.remote.control");
@@ -152,6 +225,45 @@ public class SamsungTest {
             Thread.sleep(200);
             assert WsTest.seen.stream().anyMatch(x -> x.contains("NATIVE_LAUNCH")) : WsTest.seen;
         }
+
+        // RxFilms missing: offered first, then sent over sdb and installed.
+        there.remove("RxFilmsTV0.RxFilms");
+        try (ServerSocket sdb = new ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+            Samsung s = new Samsung("127.0.0.1:1", "tok", pin, null);
+            s.rest = rest;
+            s.sdbPort = sdb.getLocalPort();
+            s.apps();
+            assert s.addable().get(0).equals("RxFilms");
+
+            java.io.File wgt = java.io.File.createTempFile("rxfilms", ".wgt");
+            wgt.deleteOnExit();
+            wgt(wgt, false);
+            assert sideload(s, wgt).contains("isn't signed");
+            wgt(wgt, true);
+            byte[] sent = java.nio.file.Files.readAllBytes(wgt.toPath());
+            assert sent.length > 100000;
+
+            java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
+            String[] said = {"app_id[RxFilmsTV0] install failed[118, -12], reason: Check certificate error\nspend time for wascmd is [9]ms\n"};
+            Thread t = new Thread(() -> {
+                while (!sdb.isClosed()) {
+                    try (java.net.Socket c = sdb.accept()) {
+                        sdbd(c, got, said, there);
+                    } catch (Exception e) {
+                        // client gone
+                    }
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+            assert sideload(s, wgt).contains("install failed[118, -12]");
+            got.reset();
+            said[0] = "app_id[RxFilmsTV0] install completed\nspend time for wascmd is [9]ms\n";
+            assert sideload(s, wgt) == null;
+            assert java.util.Arrays.equals(got.toByteArray(), sent) : got.size() + " of " + sent.length;
+        }
+        String dev = "{\"device\":{\"developerMode\":\"1\",\"developerIP\":\"10.0.0.2\"}}";
+        assert Samsung.developer(dev, "10.0.0.2") && !Samsung.developer(dev, "10.0.0.3") && !Samsung.developer("{\"device\":{}}", "");
         http.stop(0);
 
         // Wake-on-LAN moved to Screen.

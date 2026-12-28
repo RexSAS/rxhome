@@ -39,6 +39,16 @@ interface Screen {
         throw new UnsupportedOperationException("This TV can't install apps from the phone");
     }
 
+    /** Whether the TV takes an app straight from this phone; throws what to do on the TV if not. */
+    default void checkSideload() throws IOException {
+        throw new UnsupportedOperationException("This TV can't install apps from the phone");
+    }
+
+    /** Installs a signed package from this phone. */
+    default void sideload(java.io.File pkg) throws IOException {
+        checkSideload();
+    }
+
     /** "volume" (set a level), "mute", "apps", "power". */
     boolean can(String what);
 
