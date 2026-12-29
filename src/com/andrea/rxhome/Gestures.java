@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Touchpad gestures → TV keys, so the remote works without looking. Decided when the finger lifts:
- *   tap = OK · swipe = one step per `step` px of travel (dominant axis)
+ *   tap = OK · swipe = one step, however long the line (dominant axis)
  *   circle = HOME · ⊃ (right, up/down, left) = BACK · C (left, up/down, right) = play/pause
  * While the finger is down: hold still without moving = long-press OK (down, repeats, up);
  * swipe then hold still = keep moving. Times in ms; call tick() every ~30 ms while touching.
@@ -24,7 +24,7 @@ final class Gestures {
     // Total turning of the stroke: a circle turns ~360°, a C ~180°, a swipe ~0°.
     static final double CIRCLE_DEG = 280, C_DEG = 120, STRAIGHT_DEG = 90;
 
-    private final float step;
+    private final float step; // px: a line this long is deliberate (shapes, swipe then hold)
     private final Out out;
     private final List<float[]> pts = new ArrayList<>();
     private long downAt, lastMoveAt, next;
@@ -74,7 +74,6 @@ final class Gestures {
         } else if (extent() >= step && t - lastMoveAt >= KEEP_MOVING_AFTER_MS && Math.abs(turning()) < STRAIGHT_DEG) {
             swipe();
             keepMoving = true;
-            out.press(lastDir);
             next = t + MOVE_EVERY_MS;
         }
     }
@@ -96,14 +95,13 @@ final class Gestures {
         okHeld = keepMoving = false;
     }
 
-    /** Presses the stroke's direction once per `step` of travel (at least once). */
+    /** Presses the stroke's direction, once. */
     private void swipe() {
         float[] a = pts.get(0), b = pts.get(pts.size() - 1);
         float dx = b[0] - a[0], dy = b[1] - a[1];
         boolean horizontal = Math.abs(dx) >= Math.abs(dy);
         lastDir = horizontal ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP);
-        int n = Math.max(1, (int) (Math.abs(horizontal ? dx : dy) / step));
-        for (int i = 0; i < n; i++) out.press(lastDir);
+        out.press(lastDir);
     }
 
     /** HOME, BACK or PLAY_PAUSE for a circle, ⊃ or C; -1 for anything else. */

@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class GesturesTest {
-    static final int STEP = 100; // px of travel per key
+    static final int STEP = 100; // px: a deliberate line
 
     static List<String> log = new ArrayList<>();
 
@@ -54,14 +54,14 @@ public class GesturesTest {
         t.up(120);
         expect("press 22");
 
-        // A longer drag: one key per STEP of travel; the dominant axis wins; wobble doesn't matter.
+        // A longer drag: still one key; the dominant axis wins; wobble doesn't matter.
         t = g();
         t.down(500, 900, 0);
         t.move(510, 780, 40);
         t.move(495, 690, 80);
         t.move(520, 560, 120);
         t.up(160);
-        expect("press 19", "press 19", "press 19");
+        expect("press 19");
 
         // Swipe down then keep the finger still: keeps moving (a press every 110 ms) until lifted,
         // but only after a deliberate 650 ms pause, so a finger resting after a swipe doesn't run on.
@@ -74,7 +74,7 @@ public class GesturesTest {
         t.tick(830);
         t.tick(950);
         t.up(970);
-        expect("press 20", "press 20", "press 20", "press 20");
+        expect("press 20", "press 20", "press 20");
 
         // Press and hold without moving: a long-press OK (down, repeats, up), like the real remote.
         t = g();
@@ -95,6 +95,6 @@ public class GesturesTest {
         assert arc(500, 500, 150, -90, -270).equals(java.util.Arrays.asList("press 85")) : log;
         assert arc(500, 500, 150, 90, 270).equals(java.util.Arrays.asList("press 85")) : log;
         // A gentle curve is still a swipe, not a shape.
-        assert arc(500, 2000, 1500, -100, -80).equals(java.util.Arrays.asList("press 22", "press 22", "press 22", "press 22", "press 22")) : log;
+        assert arc(500, 2000, 1500, -100, -80).equals(java.util.Arrays.asList("press 22")) : log;
     }
 }
