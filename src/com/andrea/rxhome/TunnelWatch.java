@@ -109,14 +109,11 @@ public class TunnelWatch extends Service {
         boolean front = oursInFront();
         boolean vpn = vpnActive(this);
         // TVs of this Wi-Fi to ask first, tunnel off: the home screen does, then brings it up itself.
-        if (front && !Vpn.JELLYFIN.equals(foreground()) && cfg.anyAway()) return;
-        java.util.List<String> home = cfg.homeDevices();
-        try {
-            URL u = new URL(cfg.get(Config.SERVER));
-            home.add(u.getHost() + ":" + (u.getPort() > 0 ? u.getPort() : 80));
-        } catch (Exception e) {
-            // No server address: the other devices still tell.
+        if (front && !Vpn.JELLYFIN.equals(foreground())) {
+            String me = Discovery.wifiIp();
+            for (Tvs.Saved t : cfg.saved()) if (Tvs.sameWifi(t, me)) return;
         }
+        java.util.List<String> home = cfg.homeAndServer();
         io.execute(() -> {
             boolean h = cfg.atHome(home, vpn);
             main.post(() -> {

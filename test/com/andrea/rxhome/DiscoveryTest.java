@@ -29,6 +29,9 @@ public class DiscoveryTest {
             assert Discovery.anyAnswers(Arrays.asList("127.0.0.1:9", "127.0.0.1:" + open.getLocalPort()), 800);
             assert !Discovery.anyAnswers(Arrays.asList("127.0.0.1:9", "192.168.1.250:80"), 800);
             assert !Discovery.anyAnswers(Arrays.<String>asList(), 800);
+            // Something there, whether it lets us in or refuses.
+            assert Discovery.present("127.0.0.1", open.getLocalPort());
+            assert Discovery.present("127.0.0.1", 9);
             assert System.currentTimeMillis() - t0 < 3000 : System.currentTimeMillis() - t0;
         }
 

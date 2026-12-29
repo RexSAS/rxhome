@@ -69,12 +69,22 @@ class Spotify {
     private final Consumer<String> saveRefresh;
     private String refresh, access;
     private long accessUntil;
+    private Consumer<String> saveAccess = s -> {};
 
     /** saveRefresh: Spotify may hand out a new refresh token when renewing; it must be kept. */
     Spotify(String clientId, String refresh, Consumer<String> saveRefresh) {
         this.clientId = clientId;
         this.refresh = refresh;
         this.saveRefresh = saveRefresh;
+    }
+
+    /** The access token as "until refresh access", so a fresh start needn't log in again (an hour each). */
+    synchronized void restore(String saved, Consumer<String> save) {
+        saveAccess = save;
+        String[] s = saved.split(" ");
+        if (s.length != 3 || !s[1].equals(refresh)) return; // none yet, or another login's
+        accessUntil = Long.parseLong(s[0]);
+        access = s[2];
     }
 
     List<Device> devices() throws IOException {
@@ -169,6 +179,7 @@ class Spotify {
         refresh = t.refresh;
         access = t.access;
         accessUntil = System.currentTimeMillis() + (t.expiresIn - 60) * 1000L;
+        saveAccess.accept(accessUntil + " " + refresh + " " + access);
         return access;
     }
 
@@ -178,26 +189,26 @@ class Spotify {
         c.setReadTimeout(8000);
         c.setRequestMethod(method);
         c.setRequestProperty("Authorization", "Bearer " + token());
-        try {
-            if (body != null) {
-                c.setDoOutput(true); // also for an empty body: Spotify wants a Content-Length on PUT/POST
-                if (!body.isEmpty()) c.setRequestProperty("Content-Type", "application/json");
-                try (OutputStream o = c.getOutputStream()) {
-                    o.write(body.getBytes(StandardCharsets.UTF_8));
-                }
+        if (body != null) {
+            c.setDoOutput(true); // also for an empty body: Spotify wants a Content-Length on PUT/POST
+            if (!body.isEmpty()) c.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream o = c.getOutputStream()) {
+                o.write(body.getBytes(StandardCharsets.UTF_8));
             }
-            int code = c.getResponseCode();
-            if (code == 401) {
-                synchronized (this) { access = null; }
-                throw new IOException("Spotify login expired, try again");
-            }
-            if (code == 204) return "";
-            String text = read(code < 400 ? c.getInputStream() : c.getErrorStream());
-            if (code >= 400) throw new IOException(apiError(text, code));
-            return text;
-        } finally {
-            c.disconnect();
         }
+        int code = c.getResponseCode();
+        // Read to the end and not disconnected: the next call reuses the connection.
+        String text = read(code < 400 ? c.getInputStream() : c.getErrorStream());
+        if (code == 401) {
+            synchronized (this) {
+                access = null;
+                saveAccess.accept("");
+            }
+            throw new IOException("Spotify login expired, try again");
+        }
+        if (code == 204) return "";
+        if (code >= 400) throw new IOException(apiError(text, code));
+        return text;
     }
 
     private static String post(String url, String form) throws IOException {

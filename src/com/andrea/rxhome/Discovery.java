@@ -110,6 +110,25 @@ final class Discovery {
         }
     }
 
+    /**
+     * Something is at this address of the Wi-Fi we're on, even if it ignores us (a Samsung in standby): an empty
+     * address fails with "no route" after about 3 s, a silent device times out. Twice, because during a scan an
+     * empty one can time out too. Only without a tunnel in between.
+     */
+    static boolean present(String ip, int port) {
+        for (int i = 0; i < 2; i++) {
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress(ip, port), 5000);
+                return true;
+            } catch (java.net.SocketTimeoutException e) {
+                // Silent: once more to be sure.
+            } catch (IOException e) {
+                return String.valueOf(e.getMessage()).contains("refused");
+            }
+        }
+        return true;
+    }
+
     /** True as soon as any "host:port" accepts a connection (all tried in parallel); false if none does. */
     static boolean anyAnswers(List<String> hostPorts, int timeoutMs) {
         if (hostPorts.isEmpty()) return false;

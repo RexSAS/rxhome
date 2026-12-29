@@ -81,5 +81,14 @@ public class SpotifyTest {
         assert Spotify.label(names, "Echo Dot").equals("Echo Dot") && names.equals("Philips TV=Tv") : names;
         names = Spotify.rename(names, "Philips TV", "Tv: big=screen");  // separators can't break the format
         assert Spotify.label(names, "Philips TV").equals("Tv big screen") : Spotify.label(names, "Philips TV");
+
+        // A kept access token comes back only for the login it belongs to; damaged or missing: ignored.
+        java.lang.reflect.Field access = Spotify.class.getDeclaredField("access");
+        access.setAccessible(true);
+        for (String[] c : new String[][] {{"9999999999999 R1 A1", "A1"}, {"9999999999999 R2 A1", null}, {"", null}}) {
+            Spotify sp = new Spotify("id", "R1", r -> {});
+            sp.restore(c[0], x -> {});
+            assert java.util.Objects.equals(access.get(sp), c[1]) : c[0];
+        }
     }
 }

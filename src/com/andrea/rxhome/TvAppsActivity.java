@@ -475,7 +475,7 @@ public class TvAppsActivity extends Activity {
                 tv.openStore(pkg);
                 msg = name + " is open in the TV's store: confirm there with the TV remote";
             } catch (IOException e) {
-                msg = MainActivity.AWAY;
+                msg = MainActivity.NOT_HERE;
             }
             String m = msg;
             runOnUiThread(() -> { if (!isDestroyed()) Toast.makeText(this, m, Toast.LENGTH_LONG).show(); });
@@ -556,7 +556,7 @@ public class TvAppsActivity extends Activity {
                 }
                 said = action.run();
             } catch (IOException e) {
-                said = e.getMessage() != null && !e.getMessage().startsWith("Failed") ? e.getMessage() : MainActivity.AWAY;
+                said = e.getMessage() != null && !e.getMessage().startsWith("Failed") ? e.getMessage() : MainActivity.NOT_HERE;
             } catch (InterruptedException e) {
                 return;
             }

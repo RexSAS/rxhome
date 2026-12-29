@@ -33,7 +33,7 @@ import org.json.JSONObject;
 /** The one screen: server, TV, lights, scenes. Paints last-known state at once, then checks each device. */
 public class MainActivity extends Activity {
 
-    static final String AWAY = "Can't reach it: not on home Wi-Fi or WireGuard", NOT_HERE = "Not available from here";
+    static final String NOT_HERE = "Not available from here";
 
     private final ExecutorService io = Executors.newCachedThreadPool();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
     private final Confirm serverConfirm = new Confirm();
     // This refresh's server and FireStick results: both unreachable = away → WireGuard (see Vpn).
     private State genServer, genStick;
-    private Boolean genHome; // any home device answered this refresh
+    private Boolean genHome; // homeSeen, for this refresh
     private long vpnTriedAt, scannedAt;
     private boolean splashPending;
     private String vpnNote; // shown on the server card while WireGuard connects, or why it didn't
@@ -243,7 +243,8 @@ public class MainActivity extends Activity {
 
     private State shownServer = State.UNREACHABLE;
     private boolean serverFresh;
-    private boolean homeSeen; // other home devices answer: a silent server is off, not unknown
+    private boolean homeSeen; // home devices answer, or Cloudflare lets us through: a silent server is off, not unknown
+    private boolean onHomeWifi; // home's devices answer without the tunnel (Cloudflare lets other houses through too)
     private boolean statsSeen; // fresh stats this refresh (not the remembered ones): with Jellyfin silent = starting
 
     private void showServer(State s, boolean fresh) {
@@ -511,9 +512,11 @@ public class MainActivity extends Activity {
         final TextView status;
         final StatusRing ring;
         State last = State.UNREACHABLE;
+        boolean here; // silent, but something is at its address on this Wi-Fi: it's in standby
 
         TvCard(Tvs.Saved saved) {
             this.saved = saved;
+            here = saved != null && cfg.away(saved); // seen on this Wi-Fi last time: trusted until checkHere
             tile = Ui.tile(MainActivity.this);
             LinearLayout row = new LinearLayout(MainActivity.this);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -555,9 +558,9 @@ public class MainActivity extends Activity {
             return cfg.tv(saved);
         }
 
-        /** At another house: this TV isn't there. Said steadily, whether the tunnel is on (for the server) or off. */
+        /** We're not where this TV is: never available then, even if the tunnel could reach it. */
         boolean notHere() {
-            return elsewhere && saved != null && !cfg.away(saved);
+            return saved != null && !cfg.away(saved) && (elsewhere || vpnActive() || !sameWifi(saved));
         }
 
         /** Remote and Apps work on the TV in use: this one, from now on. */
@@ -570,19 +573,20 @@ public class MainActivity extends Activity {
             startActivity(new Intent(MainActivity.this, screen));
         }
 
-        /** A TV alone goes silent when off (LG, Philips): if other home devices answer, it's off, not away. */
+        /** A TV alone goes silent when off (LG, Philips): off if it's on this Wi-Fi, or we're at home. */
         boolean silentMeansOff() {
             Tv tv = tv();
-            return last == State.UNREACHABLE && homeSeen && !notHere() && tv.hasScreen() && !tv.hasStick();
+            return last == State.UNREACHABLE && (here || onHomeWifi) && !notHere() && tv.hasScreen() && !tv.hasStick();
         }
 
         void show(State s) {
+            if (notHere()) s = State.UNREACHABLE; // it may have answered through the tunnel
             last = s;
             if (silentMeansOff()) s = State.OFF;
             Tv tv = tv(); // a TV's state is its own; on its own, a FireStick's or Sky box's
             String who = tv.hasScreen() ? "" : tv.hasStick() ? " · FireStick" : " · Sky";
             Ui.setText(status, s == State.ON ? "On" + who
-                : s == State.OFF ? (tv.hasScreen() ? "Off" : "Standby" + who) : notHere() ? NOT_HERE : AWAY);
+                : s == State.OFF ? (tv.hasScreen() ? "Off" : "Standby" + who) : NOT_HERE);
             status.setTextColor(s == State.ON ? Ui.GREEN : s == State.OFF ? Ui.RED : Ui.DIM);
             ring.set(s == State.ON ? StatusRing.ON : s == State.OFF ? StatusRing.OFF : StatusRing.UNKNOWN);
             Ui.reachable(tile, s != State.UNREACHABLE);
@@ -598,7 +602,7 @@ public class MainActivity extends Activity {
             byHand(sc -> Scenes.usesTv(sc, saved.name, !cards.isEmpty() && cards.get(0) == this));
             status.setText("…");
             Tv tv = tv();
-            boolean away = cfg.away(saved);
+            boolean away = here || cfg.away(saved);
             if (away) {
                 holdTunnel(11_000); // until the last re-check below
                 if (vpnActive()) TunnelWatch.down(MainActivity.this, cfg, "using a TV on this Wi-Fi");
@@ -621,7 +625,7 @@ public class MainActivity extends Activity {
     }
 
     static String adbError(IOException e) {
-        return e instanceof Adb.AdbAuthException ? "The TV's prompt wasn't accepted. Tap ↻ to show it again" : AWAY;
+        return e instanceof Adb.AdbAuthException ? "The TV's prompt wasn't accepted. Tap ↻ to show it again" : NOT_HERE;
     }
 
     // --- lights ---
@@ -838,7 +842,7 @@ public class MainActivity extends Activity {
         for (Map.Entry<String, Tapo> e : lights.entrySet()) {
             LightRow r = new LightRow(e.getKey(), e.getValue());
             rows.put(e.getKey(), r);
-            r.view.setOnClickListener(v -> toast(r.problem != null ? r.problem : AWAY));
+            r.view.setOnClickListener(v -> toast(r.problem != null ? r.problem : NOT_HERE));
             tile.addView(r.view);
         }
         return tile;
@@ -964,16 +968,23 @@ public class MainActivity extends Activity {
         if (sp == null || nowPlaying == null) return;
         io.execute(() -> {
             try {
-                List<Spotify.Device> ds = sp.devices();
                 Spotify.Playing p = sp.playing();
-                ui(() -> paintMusic(ds, p));
+                ui(() -> paintPlaying(p));
             } catch (IOException e) {
                 ui(() -> Ui.setText(nowPlaying, e.getMessage()));
             }
         });
+        io.execute(() -> {
+            try {
+                List<Spotify.Device> ds = sp.devices();
+                ui(() -> paintSpeakers(ds));
+            } catch (IOException e) {
+                System.err.println("rxhome: Spotify speakers: " + e); // the card's text says it, from playing()
+            }
+        });
     }
 
-    private void paintMusic(List<Spotify.Device> ds, Spotify.Playing p) {
+    private void paintPlaying(Spotify.Playing p) {
         String names = cfg.get(Config.SPEAKER_NAMES);
         Ui.setText(nowPlaying, p == null ? "Nothing playing · tap a speaker to start"
             : (p.playing ? "▶ " : "Paused · ") + p.title + (p.by.isEmpty() ? "" : " — " + p.by)
@@ -984,6 +995,10 @@ public class MainActivity extends Activity {
         playPause.setContentDescription(playingNow ? "Pause" : "Play");
         volume.setVisibility(p != null && p.volume >= 0 ? View.VISIBLE : View.GONE);
         if (p != null && p.volume >= 0 && !volume.isPressed()) volume.setProgress(p.volume);
+    }
+
+    private void paintSpeakers(List<Spotify.Device> ds) {
+        String names = cfg.get(Config.SPEAKER_NAMES);
         lastDevices = ds;
         Spotify.Device active = null;
         StringBuilder seen = new StringBuilder();
@@ -1335,6 +1350,7 @@ public class MainActivity extends Activity {
     // --- refresh ---
 
     private boolean elsewhere; // at another house, on the Wi-Fi of a saved TV: home's TVs and lights aren't here
+    private int hereChecks; // TVs being looked for on this Wi-Fi (checkHere)
     private boolean tvsAsked; // since this screen opened
     private final java.util.Set<String> tvsLogged = new java.util.HashSet<>(); // then only changes are logged
 
@@ -1367,16 +1383,19 @@ public class MainActivity extends Activity {
         genServer = genStick = null;
         genHome = null;
         String server = cfg.get(Config.SERVER), pub = cfg.get(Config.SERVER_PUBLIC);
-        java.util.List<String> home = cfg.homeDevices();
+        java.util.List<String> home = cfg.homeAndServer();
         boolean vpn = vpnActive();
         io.execute(() -> {
-            boolean h = cfg.atHome(home, vpn);
+            boolean lan = Discovery.anyAnswers(home, 1500), h = lan || cfg.atHome(java.util.Collections.emptyList(), vpn);
             ui(() -> {
                 if (gen != generation) return;
                 genHome = h;
                 homeSeen = h;
+                boolean was = onHomeWifi;
+                onHomeWifi = lan && !vpn && !vpnActive(); // the tunnel may have come up while asking
+                boolean left = was && !onHomeWifi; // cards may still say "Off" from home
                 paintServer();
-                for (TvCard c : cards) if (c.silentMeansOff()) c.show(c.last);
+                for (TvCard c : cards) if (c.silentMeansOff() || left && c.last == State.UNREACHABLE) c.show(c.last);
                 afterChecks();
             });
         });
@@ -1402,7 +1421,7 @@ public class MainActivity extends Activity {
         for (TvCard c : cards) {
             Tv tv = c.tv();
             boolean away = cfg.away(c.saved);
-            if (c.notHere()) {
+            if (c.notHere() && (vpn || !sameWifi(c.saved))) { // same addresses, no tunnel: it may be here too, asked below
                 c.show(State.UNREACHABLE);
                 if (--pending[0] == 0) genStick = best[0];
                 continue;
@@ -1412,6 +1431,7 @@ public class MainActivity extends Activity {
                 if (--pending[0] == 0) genStick = best[0];
                 continue;
             }
+            if (c.notHere()) c.show(State.UNREACHABLE); // most likely: said now, corrected if it answers
             tv.onKeyPrompt(() -> ui(() -> {
                 Ui.reachable(c.tile, true);
                 c.status.setText("On the TV: tick \"Always allow\", then Allow");
@@ -1440,6 +1460,7 @@ public class MainActivity extends Activity {
                         System.err.println("rxhome: TV " + c.saved.name + (away ? " (on this Wi-Fi)" : "") + ": " + sh + (kept ? ", ignored: tunnel up" : ""));
                     }
                     if (!kept) c.show(sh);
+                    checkHere(c, gen, sh != State.UNREACHABLE);
                     if (w != null) c.status.setText(w);
                     if (st != State.UNREACHABLE) best[0] = st; // home if any TV answers
                     if (--pending[0] == 0) {
@@ -1452,6 +1473,40 @@ public class MainActivity extends Activity {
         for (LightRow r : rows.values()) io.execute(r::load);
         io.execute(this::findLights);
         loadMusic();
+    }
+
+    private static boolean sameWifi(Tvs.Saved t) {
+        return Tvs.sameWifi(t, Discovery.wifiIp());
+    }
+
+    /**
+     * Is this TV on this Wi-Fi (a silent one: in standby, or not here at all?), and is that another house's?
+     * Through a tunnel it can't be told: stays as it was.
+     */
+    private void checkHere(TvCard c, int gen, boolean answered) {
+        boolean first = !c.here; // the tunnel would end the check: it waits (a TV already known here needn't be waited for)
+        if (first) hereChecks++;
+        String me = Discovery.wifiIp(), ip = c.saved.ip;
+        boolean same = me != null && Discovery.sameLan(me, ip);
+        io.execute(() -> {
+            boolean p = same && !vpnActive() && (answered || Discovery.present(ip, 8001));
+            ui(() -> {
+                if (gen != generation || same && vpnActive() || p == c.here) return;
+                System.err.println("rxhome: TV " + c.saved.name + (p ? ": on this Wi-Fi" : ": not on this Wi-Fi"));
+                c.here = p;
+                if (c.last == State.UNREACHABLE) c.show(c.last);
+            });
+            boolean changed = same && !vpnActive() && cfg.markAway(c.saved, p);
+            ui(() -> {
+                if (first) hereChecks--;
+                if (changed) {
+                    System.err.println("rxhome: TV " + c.saved.name + (cfg.away(c.saved) ? " is at another house" : " is no longer at another house"));
+                    refresh(); // what counts as home has changed
+                } else if (first && hereChecks == 0) {
+                    afterChecks(); // the tunnel may have waited for this
+                }
+            });
+        });
     }
 
     /**
@@ -1498,7 +1553,7 @@ public class MainActivity extends Activity {
             if (!probing) probeTunnel(0, 0);
             return;
         }
-        if (!Vpn.shouldStart(home, on, now, vpnTriedAt)) return;
+        if (hereChecks > 0 || !Vpn.shouldStart(home, on, now, vpnTriedAt)) return;
         vpnTriedAt = now;
         if (checkSelfPermission(Vpn.PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] {Vpn.PERMISSION}, 1);
@@ -1531,13 +1586,7 @@ public class MainActivity extends Activity {
         if (!probing) return;
         long now = android.os.SystemClock.elapsedRealtime();
         long up = vpnActive() ? (upAt == 0 ? now : upAt) : 0;
-        java.util.List<String> home = cfg.homeDevices();
-        try {
-            java.net.URL u = new java.net.URL(cfg.get(Config.SERVER));
-            home.add(u.getHost() + ":" + (u.getPort() > 0 ? u.getPort() : 80));
-        } catch (java.net.MalformedURLException e) {
-            // No server address: the other devices still tell.
-        }
+        java.util.List<String> home = cfg.homeAndServer();
         io.execute(() -> {
             boolean h = Discovery.anyAnswers(home, 900);
             ui(() -> {

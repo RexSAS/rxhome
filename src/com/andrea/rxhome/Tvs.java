@@ -42,7 +42,12 @@ final class Tvs {
      * tunnel cuts such a TV off, while the server needs the tunnel, so the two are never reached together.
      */
     static boolean away(Saved t, String me, String serverHost) {
-        return me != null && !Discovery.sameLan(me, serverHost)
+        return sameWifi(t, me) && !Discovery.sameLan(me, serverHost);
+    }
+
+    /** Its address (or its FireStick's or Sky box's) is one of this Wi-Fi's; me = the phone's, null = no Wi-Fi. */
+    static boolean sameWifi(Saved t, String me) {
+        return me != null
             && (Discovery.sameLan(me, t.ip) || Discovery.sameLan(me, t.stickIp) || Discovery.sameLan(me, t.skyIp));
     }
 

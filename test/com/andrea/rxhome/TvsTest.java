@@ -162,5 +162,9 @@ public class TvsTest {
         Tvs.move(order, 0, -1);
         Tvs.move(order, 2, 1);
         assert order.get(0).id.equals("a") && order.get(1).id.equals("c") && order.get(2).id.equals("b");
+
+        // On its Wi-Fi: by the TV's address or its FireStick's; never without Wi-Fi.
+        assert Tvs.sameWifi(saved("lg", "a", "192.168.1.9"), "192.168.1.2") && Tvs.sameWifi(Tvs.stick("192.168.1.8", "S"), "192.168.1.2");
+        assert !Tvs.sameWifi(saved("lg", "a", "192.168.1.9"), "10.0.0.2") && !Tvs.sameWifi(saved("lg", "a", "192.168.1.9"), null);
     }
 }

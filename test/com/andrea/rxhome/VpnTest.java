@@ -41,5 +41,10 @@ public class VpnTest {
         assert !Vpn.wantUp(false, true, false) && !Vpn.shouldStart(false, false, now, 0);
         Vpn.keepOff = false;
         assert Vpn.wantUp(false, true, false) && Vpn.shouldStart(false, false, now, 0);
+
+        // Another house with home's addresses: the server is silent there but online from outside, or we're blocked.
+        assert Server.elsewhere(false, 200) && Server.elsewhere(false, 403);
+        assert !Server.elsewhere(true, 200); // home
+        assert !Server.elsewhere(false, 522) && !Server.elsewhere(false, -1); // server off, no internet: can't tell
     }
 }

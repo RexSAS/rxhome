@@ -196,6 +196,24 @@ final class Config {
         return out;
     }
 
+    /** homeDevices() and the server at its home address. */
+    java.util.List<String> homeAndServer() {
+        java.util.List<String> out = homeDevices();
+        out.addAll(serverAtHome());
+        return out;
+    }
+
+    private java.util.List<String> serverAtHome() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            java.net.URL u = new java.net.URL(get(SERVER));
+            out.add(u.getHost() + ":" + (u.getPort() > 0 ? u.getPort() : 80));
+        } catch (java.net.MalformedURLException e) {
+            // No server address: the other devices still tell.
+        }
+        return out;
+    }
+
     /**
      * No tunnel needed here: a home device answers, or Cloudflare lets us through to the server (its IP
      * whitelist: home and the houses on it). With the server off Cloudflare still tells: 52x = let
@@ -215,7 +233,29 @@ final class Config {
         } catch (java.net.MalformedURLException e) {
             // No server address: no home network to compare with.
         }
-        return t != null && Tvs.away(t, Discovery.wifiIp(), host);
+        String me = Discovery.wifiIp();
+        return t != null && (Tvs.away(t, me, host) || me != null && Discovery.sameLan(me, t.ip) && marked().contains(t.uid));
+    }
+
+    /** TVs seen on another house's Wi-Fi that uses the same addresses as home (uids, kept until seen otherwise). */
+    private java.util.Set<String> marked() {
+        return new java.util.TreeSet<>(java.util.Arrays.asList(get(TVS_AWAY).split(",")));
+    }
+
+    /**
+     * Background, no tunnel: this TV is (here) or isn't on this Wi-Fi; remembers whether that's another house's.
+     * Server off: can't tell, stays as it was. True if that changed.
+     */
+    boolean markAway(Tvs.Saved t, boolean here) {
+        boolean lan = here && Discovery.anyAnswers(serverAtHome(), 1500);
+        boolean other = here && Server.elsewhere(lan, lan ? -1 : Server.code(get(SERVER_PUBLIC)));
+        if (here && !lan && !other || TunnelWatch.vpnActive(ctx)) return false; // a tunnel just up: it was home answering
+        synchronized (Config.class) {
+            java.util.Set<String> m = marked();
+            if (!(other ? m.add(t.uid) : m.remove(t.uid))) return false;
+            put(TVS_AWAY, String.join(",", m));
+        }
+        return true;
     }
 
     boolean anyAway() {
@@ -234,6 +274,7 @@ final class Config {
         return "Server found on this Wi-Fi at " + get(SERVER).replace("http://", "") + ". Found again automatically if it moves.";
     }
 
+    private static final String TVS_AWAY = "tvs_away";
     static final String JF_TOKEN = "jellyfin_token", JF_USER = "jellyfin_user", JF_DEVICE = "jellyfin_device";
     static final String BOOTS = "boot_times"; // last server boots, power press → Jellyfin answering (see Boot)
 
@@ -250,7 +291,7 @@ final class Config {
     }
 
     /** Null until a token and secret are set. */
-    static final String SPOTIFY_ID = "spotify_client_id", SPOTIFY_REFRESH = "spotify_refresh",
+    static final String SPOTIFY_ID = "spotify_client_id", SPOTIFY_REFRESH = "spotify_refresh", SPOTIFY_ACCESS = "spotify_access",
         SPOTIFY_SPEAKERS = "spotify_speakers", // speaker names last seen, one per line, for the scene editor
         SPEAKER_NAMES = "speaker_names", // your names for them: "Spotify name=Your name" lines (see Spotify.label)
         SCENES_ACTIVE = "scenes_active"; // scenes switched on (tap again = off), one name per line
@@ -268,6 +309,7 @@ final class Config {
                     put(SPOTIFY_REFRESH, r);
                     synchronized (Config.class) { spotifyKey = id + r; }
                 });
+                spotify.restore(get(SPOTIFY_ACCESS), a -> put(SPOTIFY_ACCESS, a));
                 spotifyKey = id + refresh;
             }
             return spotify;

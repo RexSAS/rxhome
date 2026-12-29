@@ -63,6 +63,14 @@ final class Server {
         return code > 0 && code != 403;
     }
 
+    /**
+     * Surely not home's Wi-Fi, even if its addresses look the same (no tunnel up): the server is silent at its home
+     * address, yet online from the internet, or Cloudflare blocks us (home is on its list). 52x = off: can't tell.
+     */
+    static boolean elsewhere(boolean lanAnswers, int publicCode) {
+        return !lanAnswers && (publicCode == 200 || publicCode == 403);
+    }
+
     private static State one(String baseUrl) {
         HttpURLConnection c = null;
         try {
