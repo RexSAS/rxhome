@@ -403,6 +403,29 @@ class Samsung implements Screen {
         send(emit("ed.apps.launch", data));
     }
 
+    private boolean typing; // the TV was told text is coming (some want that first)
+
+    @Override
+    public synchronized void text(String whole, boolean done) throws IOException {
+        try {
+            if (!typing) send(new JSONObject().put("method", "ms.channel.emit").put("params", new JSONObject()
+                .put("event", "custom.remote.textReceived").put("to", "broadcast")).toString());
+            typing = !done;
+            send(new JSONObject().put("method", "ms.remote.control").put("params", new JSONObject()
+                .put("Cmd", java.util.Base64.getEncoder().encodeToString(whole.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .put("DataOfCmd", "base64").put("TypeOfRemote", "SendInputString")).toString());
+            if (done) send(new JSONObject().put("method", "ms.remote.control")
+                .put("params", new JSONObject().put("TypeOfRemote", "SendInputEnd")).toString());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Override
+    public boolean canType() {
+        return true;
+    }
+
     @Override
     public boolean can(String what) {
         return !what.equals("volume");

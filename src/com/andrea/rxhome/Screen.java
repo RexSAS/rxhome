@@ -54,6 +54,16 @@ interface Screen {
         checkSideload();
     }
 
+    /** Makes this the whole text of the field being typed in on the TV (its keyboard must be open); done = confirm it too. */
+    default void text(String whole, boolean done) throws IOException {
+        throw new UnsupportedOperationException("This TV can't be typed on from the phone");
+    }
+
+    /** Whether text() works. */
+    default boolean canType() {
+        return false;
+    }
+
     /** "volume" (set a level), "mute", "apps", "power". */
     boolean can(String what);
 

@@ -170,10 +170,24 @@ class Tv {
         }
     }
 
-    /** Types into the field selected on the FireStick (the remote shows its text bar in FireStick style only). */
+    /** Types into the field selected on the FireStick (see text for a TV). */
     void type(String text) throws IOException {
         if (stick == null) throw new IOException("Typing needs a FireStick");
         stick.type(text);
+    }
+
+    /** The remote shows its text bar: a FireStick, or a TV that takes text itself (Samsung 2016+), whichever it drives. */
+    boolean canType() {
+        return mode().equals("stick") || typesWhole();
+    }
+
+    /** Typed with text() (the whole field each time), not type(). */
+    boolean typesWhole() {
+        return mode().equals("tv") && screen != null && screen.canType();
+    }
+
+    void text(String whole, boolean done) throws IOException {
+        need().text(whole, done);
     }
 
     void keyDown(int code) throws IOException {

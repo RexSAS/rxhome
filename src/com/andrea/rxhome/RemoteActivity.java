@@ -69,7 +69,7 @@ public class RemoteActivity extends Activity {
         top.addView(source, srcLp);
         top.addView(power);
         col.addView(top);
-        if (tv.mode().equals("stick")) col.addView(typingBar(), barLp()); // typing goes through the FireStick
+        if (tv.canType()) col.addView(typingBar(), barLp());
         col.setFocusableInTouchMode(true); // the screen, not the bar, gets focus: no keyboard until the bar is tapped
         col.requestFocus();
 
@@ -290,8 +290,13 @@ public class RemoteActivity extends Activity {
         });
         bar.setOnEditorActionListener((v, action, event) -> {
             bar.removeCallbacks(flushTyping);
-            flushTyping();
-            send(() -> tv.key(FireTv.ENTER));
+            String whole = bar.getText().toString();
+            if (tv.typesWhole()) {
+                send(() -> tv.text(whole, true));
+            } else {
+                flushTyping();
+                send(() -> tv.key(FireTv.ENTER));
+            }
             sentText = ""; // a new search starts empty; the TV keeps what it got
             bar.setText("");
             bar.removeCallbacks(flushTyping);
@@ -309,6 +314,11 @@ public class RemoteActivity extends Activity {
     /** Sends what changed since last time: deletes back to where it differs, then types the rest. */
     private void flushTyping() {
         String now = bar.getText().toString();
+        if (tv.typesWhole()) {
+            if (!now.equals(sentText)) send(() -> tv.text(now, false));
+            sentText = now;
+            return;
+        }
         String[] c = Typing.change(sentText, now);
         sentText = now;
         int deletes = Integer.parseInt(c[0]);

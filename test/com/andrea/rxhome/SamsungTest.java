@@ -149,6 +149,20 @@ public class SamsungTest {
             assert WsTest.seen.get(0).endsWith("token=tok") : WsTest.seen;
             assert WsTest.seen.stream().anyMatch(x -> x.contains("KEY_ENTER")) : WsTest.seen;
             assert !s.can("volume") && s.can("mute") && s.can("apps");
+
+            // Text: announced once, the whole field each time (accents too), then confirmed.
+            WsTest.seen.clear();
+            s.text("perch\u00e9", false);
+            s.text("perch\u00e9 no", true);
+            Thread.sleep(200);
+            List<String> got = new java.util.ArrayList<>(WsTest.seen);
+            assert got.size() == 4 && got.get(0).contains("custom.remote.textReceived") : got;
+            for (int i = 1; i < 3; i++) {
+                org.json.JSONObject p = new org.json.JSONObject(got.get(i).substring(4)).getJSONObject("params");
+                assert p.getString("TypeOfRemote").equals("SendInputString") && p.getString("DataOfCmd").equals("base64");
+                assert new String(java.util.Base64.getDecoder().decode(p.getString("Cmd")), "UTF-8").equals(i == 1 ? "perch\u00e9" : "perch\u00e9 no");
+            }
+            assert got.get(3).contains("SendInputEnd") : got;
         }
 
         // Apps by id (http 8001): Netflix (newer id) is there; Spotify can be installed; Plex is refused.
