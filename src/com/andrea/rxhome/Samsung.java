@@ -336,6 +336,15 @@ class Samsung implements Screen {
         }
     }
 
+    @Override
+    public String rxFilmsVersion() {
+        try {
+            return new JSONObject(fetch(rest + "applications/" + RXFILMS_PACKAGE + ".RxFilms")).optString("version");
+        } catch (JSONException e) {
+            return "";
+        }
+    }
+
     /** Installs RxFilms' signed package as Tizen Studio does: over sdb (ADB without keys, port 26101). */
     @Override
     public void sideload(java.io.File wgt) throws IOException {

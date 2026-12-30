@@ -44,6 +44,11 @@ interface Screen {
         throw new UnsupportedOperationException("This TV can't install apps from the phone");
     }
 
+    /** The version of RxFilms on this TV; "" if it's not there or can't be told. Never throws. */
+    default String rxFilmsVersion() {
+        return "";
+    }
+
     /** Installs a signed package from this phone. */
     default void sideload(java.io.File pkg) throws IOException {
         checkSideload();

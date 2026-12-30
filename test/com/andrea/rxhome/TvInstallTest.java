@@ -19,10 +19,18 @@ public class TvInstallTest {
 
         // Samsung: the signed package when there is one.
         String plain = "{\"name\":\"RxFilms-1.0.1.wgt\",\"browser_download_url\":\"https://z/plain\"}";
-        assert TvInstall.pickWgt("{\"assets\":[" + plain + "]}").equals("https://z/plain");
-        assert TvInstall.pickWgt("{\"assets\":[{\"name\":\"RxFilms-1.0.1-signed.wgt\",\"browser_download_url\":\"https://z/signed\"},"
-            + plain + "]}").equals("https://z/signed");
-        assert TvInstall.pickWgt("{\"assets\":[]}") == null && TvInstall.pickWgt("x") == null;
+        assert TvInstall.pickWgt("[{\"assets\":[" + plain + "]}]").equals("https://z/plain");
+        assert TvInstall.pickWgt("[{\"assets\":[{\"name\":\"RxFilms-1.0.1-signed.wgt\",\"browser_download_url\":\"https://z/signed\"}," + plain + "]}]").equals("https://z/signed");
+        // FireStick releases in between are passed over; the newest Samsung one wins.
+        String apk = "{\"assets\":[{\"name\":\"rxfilms-tv-v1.4.0.apk\",\"browser_download_url\":\"https://z/apk\"}]}";
+        assert TvInstall.pickWgt("[" + apk + ",{\"assets\":[" + plain.replace("plain", "new") + "]},{\"assets\":[" + plain + "]}]").equals("https://z/new");
+        assert TvInstall.pickWgt("[" + apk + "]") == null && TvInstall.pickWgt("[]") == null && TvInstall.pickWgt("x") == null;
+
+        // An update is offered only for a newer version, compared as numbers.
+        assert TvInstall.newer("https://z/samsung-v1.0.2/RxFilms-1.0.2.wgt", "1.0.1").equals("1.0.2");
+        assert TvInstall.newer("https://z/RxFilms-1.0.10-signed.wgt", "1.0.9").equals("1.0.10") && TvInstall.newer("https://z/RxFilms-1.1.wgt", "1.0.9").equals("1.1");
+        assert TvInstall.newer("https://z/RxFilms-1.0.2.wgt", "1.0.2") == null && TvInstall.newer("https://z/RxFilms-1.0.2.wgt", "1.1") == null;
+        assert TvInstall.newer(null, "1.0.1") == null && TvInstall.newer("https://z/RxFilms.wgt", "1.0.1") == null && TvInstall.newer("https://z/RxFilms-1.0.2.wgt", "") == null;
 
         // Store apps open on the TV's own store page (Amazon on a FireStick, Google Play elsewhere).
         assert TvInstall.storeCommand("com.spotify.tv.android", true)

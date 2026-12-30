@@ -11,7 +11,7 @@ import org.json.JSONObject;
 final class TvInstall {
 
     static final String RXFILMS_RELEASES = "https://api.github.com/repos/RexSAS/RxFilms-Tv-AppInstaller/releases/latest",
-        RXFILMS_SAMSUNG_RELEASES = "https://api.github.com/repos/RexSAS/RxFilms-Samsung-TV/releases/latest",
+        RXFILMS_SAMSUNG_RELEASES = "https://api.github.com/repos/RexSAS/RxFilms-Tv-AppInstaller/releases?per_page=100",
         SMARTTUBE_RELEASES = "https://api.github.com/repos/yuliskov/SmartTube/releases/latest";
     static final String RXFILMS_APK = "rxfilms-tv-", SMARTTUBE_APK = "SmartTube_stable";
     /** The official YouTube apps: Fire TV's, then Android TV's. */
@@ -38,21 +38,40 @@ final class TvInstall {
         }
     }
 
-    /** From a GitHub release: the Samsung package, the "-signed" one if there is one; null if none. */
-    static String pickWgt(String releaseJson) {
+    /**
+     * From a repo's GitHub releases (newest first, FireStick ones among them): the newest Samsung package, the
+     * "-signed" one if that release has both; null if none.
+     */
+    static String pickWgt(String releasesJson) {
         try {
-            JSONArray assets = new JSONObject(releaseJson).optJSONArray("assets");
-            String any = null;
-            for (int i = 0; assets != null && i < assets.length(); i++) {
-                String name = assets.getJSONObject(i).optString("name"), url = assets.getJSONObject(i).optString("browser_download_url");
-                if (!name.endsWith(".wgt") || url.isEmpty()) continue;
-                if (name.endsWith("-signed.wgt")) return url;
-                any = url;
+            JSONArray releases = new JSONArray(releasesJson);
+            for (int r = 0; r < releases.length(); r++) {
+                JSONArray assets = releases.getJSONObject(r).optJSONArray("assets");
+                String any = null;
+                for (int i = 0; assets != null && i < assets.length(); i++) {
+                    String name = assets.getJSONObject(i).optString("name"), url = assets.getJSONObject(i).optString("browser_download_url");
+                    if (!name.endsWith(".wgt") || url.isEmpty()) continue;
+                    if (name.endsWith("-signed.wgt")) return url;
+                    any = url;
+                }
+                if (any != null) return any;
             }
-            return any;
+            return null;
         } catch (JSONException e) {
             return null;
         }
+    }
+
+    /** The version in a package's file name ("RxFilms-1.0.2.wgt" → "1.0.2"), if it's newer than the installed one; else null. */
+    static String newer(String wgtUrl, String installed) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("-(\\d{1,8}(?:\\.\\d{1,8})*)(?:-signed)?\\.wgt$").matcher(wgtUrl == null ? "" : wgtUrl);
+        if (!m.find() || !installed.matches("\\d{1,8}(\\.\\d{1,8})*")) return null;
+        String[] a = m.group(1).split("\\."), b = installed.split("\\.");
+        for (int i = 0; i < Math.max(a.length, b.length); i++) {
+            int x = i < a.length ? Integer.parseInt(a[i]) : 0, y = i < b.length ? Integer.parseInt(b[i]) : 0;
+            if (x != y) return x > y ? m.group(1) : null;
+        }
+        return null;
     }
 
     /** Opens an app's page in the TV's store (amazon = a Fire TV). */

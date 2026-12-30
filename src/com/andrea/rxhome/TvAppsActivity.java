@@ -125,6 +125,7 @@ public class TvAppsActivity extends Activity {
                 if (isDestroyed()) return;
                 col.removeView(wait);
                 if (list.isEmpty()) col.addView(Ui.text(this, why != null ? why : "No apps listed by the TV", 13, Ui.DIM, false));
+                for (String[] app : list) if (app[1].equals(Samsung.RXFILMS)) offerUpdate(col);
                 for (String[] app : list) {
                     tvAppButton(col, app[1]).setOnClickListener(v -> {
                         Ui.haptic(v);
@@ -145,6 +146,29 @@ public class TvAppsActivity extends Activity {
                     });
                     if (name.equals(Samsung.RXFILMS)) askRxFilms(b);
                 }
+            });
+        });
+    }
+
+    /** A button above the apps, shown only once GitHub is known to have a newer RxFilms than the TV. */
+    private void offerUpdate(LinearLayout col) {
+        TextView b = tvAppButton(col, "");
+        Ui.style(b, true);
+        b.setVisibility(android.view.View.GONE);
+        b.setOnClickListener(v -> {
+            Ui.haptic(v);
+            addToTv(col, b, Samsung.RXFILMS);
+        });
+        pictures.execute(() -> {
+            String on = tv.rxFilmsVersion();
+            byte[] json = on.isEmpty() ? null : fetch(TvInstall.RXFILMS_SAMSUNG_RELEASES);
+            if (json == null) return;
+            String to = TvInstall.newer(TvInstall.pickWgt(new String(json, java.nio.charset.StandardCharsets.UTF_8)), on);
+            if (to == null) return;
+            runOnUiThread(() -> {
+                b.setText("UPDATE RXFILMS " + on + " → " + to);
+                b.setContentDescription("Update RxFilms on the TV from " + on + " to " + to);
+                b.setVisibility(android.view.View.VISIBLE);
             });
         });
     }
@@ -222,6 +246,7 @@ public class TvAppsActivity extends Activity {
 
     /** Has the TV install it from its own store; once it's there the list is asked for again. */
     private void addToTv(LinearLayout col, TextView b, String name) {
+        CharSequence label = b.getText();
         b.setEnabled(false);
         b.setText("INSTALLING " + name.toUpperCase() + "…");
         pictures.execute(() -> { // not io: it can take a minute, and the other apps should still open
@@ -247,7 +272,7 @@ public class TvAppsActivity extends Activity {
                 if (why == null) Toast.makeText(this, m, Toast.LENGTH_LONG).show();
                 else new android.app.AlertDialog.Builder(this).setMessage(why).setPositiveButton("OK", null).show(); // can be steps to follow
                 b.setEnabled(true);
-                b.setText("+ " + name);
+                b.setText(label);
                 if (!ok) return;
                 while (col.getChildCount() > 2) col.removeViewAt(2); // keeps the title and its subtitle
                 tvApps(col);

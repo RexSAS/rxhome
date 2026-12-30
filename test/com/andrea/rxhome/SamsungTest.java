@@ -164,7 +164,10 @@ public class SamsungTest {
             asked.add(x.getRequestMethod() + " " + app);
             boolean put = x.getRequestMethod().equals("PUT");
             if (put && app.equals("3201606009684")) there.add(app);
-            x.sendResponseHeaders(there.contains(app) || put && app.equals("3201805016367") ? 200 : 404, -1);
+            byte[] rx = "{\"id\":\"RxFilmsTV0.RxFilms\",\"version\":\"1.0.1\"}".getBytes();
+            boolean version = x.getRequestMethod().equals("GET") && there.contains(app) && app.equals("RxFilmsTV0.RxFilms");
+            x.sendResponseHeaders(there.contains(app) || put && app.equals("3201805016367") ? 200 : 404, version ? rx.length : -1);
+            if (version) x.getResponseBody().write(rx);
             x.close();
         });
         http.start();
@@ -177,6 +180,7 @@ public class SamsungTest {
             s.installWaitMs = 100;
             List<String[]> found = s.apps();
             assert found.size() == 3 && found.get(1)[1].equals("RxFilms") && found.get(2)[1].equals("Jellyfin 2") && found.get(0)[0].equals("3201907018807") && found.get(0)[1].equals("Netflix");
+            assert s.rxFilmsVersion().equals("1.0.1");
             assert s.addable().contains("Spotify") && !s.addable().contains("Netflix") && !s.addable().contains("Jellyfin") && !s.addable().contains("Jellyfin 2");
             assert s.install("Spotify");
             assert !s.install("TIDAL") : "accepted, but not there yet";
@@ -233,7 +237,7 @@ public class SamsungTest {
             s.rest = rest;
             s.sdbPort = sdb.getLocalPort();
             s.apps();
-            assert s.addable().get(0).equals("RxFilms");
+            assert s.addable().get(0).equals("RxFilms") && s.rxFilmsVersion().isEmpty();
 
             java.io.File wgt = java.io.File.createTempFile("rxfilms", ".wgt");
             wgt.deleteOnExit();

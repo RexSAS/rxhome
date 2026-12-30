@@ -256,6 +256,10 @@ class Tv {
         need().checkSideload();
     }
 
+    String rxFilmsVersion() {
+        return stick == null && screen != null ? screen.rxFilmsVersion() : "";
+    }
+
     void sideload(java.io.File pkg) throws IOException {
         need().sideload(pkg);
     }
