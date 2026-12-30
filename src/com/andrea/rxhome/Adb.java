@@ -29,7 +29,9 @@ class Adb {
 
     private static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f,
         OKAY = 0x59414b4f, CLSE = 0x45534c43, WRTE = 0x45545257;
-    private static final int VERSION = 0x01000000, MAXDATA = 4096;
+    private static final int VERSION = 0x01000000;
+    /** The biggest message, both ways: announced on connecting, a Samsung hangs up on anything bigger. */
+    private static final int MAXDATA = 64 * 1024;
     // PKCS#1 DigestInfo header for SHA-1: adbd treats the 20-byte token as a SHA-1 digest.
     private static final byte[] SHA1_PREFIX = hex("3021300906052b0e03021a05000414");
 
@@ -105,7 +107,7 @@ class Adb {
         /** Raw bytes (e.g. an APK into "exec:cmd package install -S <size>"), in the biggest chunks the device takes. */
         void write(byte[] b, int len, int timeoutMs) throws IOException {
             socket.setSoTimeout(timeoutMs);
-            int chunk = Math.min(peerMax, 64 * 1024);
+            int chunk = Math.min(peerMax, MAXDATA);
             for (int i = 0; i < len; i += chunk) {
                 send(WRTE, local, remote, java.util.Arrays.copyOfRange(b, i, Math.min(len, i + chunk)));
                 while (true) {
@@ -176,7 +178,7 @@ class Adb {
             .putInt(number).put(data, 0, len).array();
     }
 
-    private int peerMax = MAXDATA;
+    private int peerMax = 4096;
 
     synchronized Stream open(String service, int timeoutMs) throws IOException {
         if (socket == null) connect(timeoutMs);
@@ -241,7 +243,7 @@ class Adb {
                 throw e;
             }
             if (m.cmd == CNXN) {
-                peerMax = m.arg1 > 0 ? m.arg1 : MAXDATA; // the biggest message the device takes
+                peerMax = m.arg1 > 0 ? m.arg1 : 4096; // the biggest message the device takes
                 return;
             }
             if (m.cmd != AUTH || m.arg0 != 1) throw new IOException("Unexpected ADB message");

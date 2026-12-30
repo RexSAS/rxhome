@@ -317,19 +317,22 @@ class Samsung implements Screen {
             s.connect(new java.net.InetSocketAddress(host(ip), 8001)); // sends nothing: only picks the way there
             me = s.getLocalAddress().getHostAddress();
         }
-        if (!developer(json, me)) {
-            throw new IOException("the TV must first accept apps from this phone.\n\nOn the TV: open Apps, type 12345 on the remote, "
-                + "switch Developer mode On, set Host PC IP to " + me + ", then hold the remote's power button until the TV restarts.");
+        String set = developerIp(json);
+        if (!set.equals(me)) {
+            throw new IOException((set.isEmpty() ? "the TV must first accept apps from this phone."
+                : "the TV's Developer mode is on, but for another address (" + set + "). This phone is now " + me + ".")
+                + "\n\nOn the TV: open Apps, type 12345 on the remote, switch Developer mode On, set Host PC IP to " + me
+                + ", then hold the remote's power button until the TV restarts.");
         }
     }
 
-    /** Developer mode is on, for this address. */
-    static boolean developer(String json, String me) {
+    /** The address Developer mode takes apps from; "" if it's off or has none. */
+    static String developerIp(String json) {
         try {
             JSONObject d = new JSONObject(json).getJSONObject("device");
-            return d.optString("developerMode").equals("1") && d.optString("developerIP").equals(me);
+            return d.optString("developerMode").equals("1") ? d.optString("developerIP") : "";
         } catch (JSONException e) {
-            return false;
+            return "";
         }
     }
 
@@ -363,6 +366,11 @@ class Samsung implements Screen {
             if (!line.trim().isEmpty()) last = line.trim();
         }
         return last;
+    }
+
+    /** The TV refused an app for its certificate (another may do), not for something else. */
+    static boolean certificateRefused(String why) {
+        return why != null && (why.contains("[118, -1") || why.toLowerCase(java.util.Locale.ROOT).contains("certificate"));
     }
 
     static boolean signed(java.io.File wgt) {

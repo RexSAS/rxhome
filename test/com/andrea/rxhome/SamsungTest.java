@@ -257,13 +257,15 @@ public class SamsungTest {
             t.setDaemon(true);
             t.start();
             assert sideload(s, wgt).contains("install failed[118, -12]");
+            assert Samsung.certificateRefused(sideload(s, wgt)) && !Samsung.certificateRefused("the TV refused it: install failed[118, 13], reason: no space");
             got.reset();
             said[0] = "app_id[RxFilmsTV0] install completed\nspend time for wascmd is [9]ms\n";
             assert sideload(s, wgt) == null;
             assert java.util.Arrays.equals(got.toByteArray(), sent) : got.size() + " of " + sent.length;
         }
         String dev = "{\"device\":{\"developerMode\":\"1\",\"developerIP\":\"10.0.0.2\"}}";
-        assert Samsung.developer(dev, "10.0.0.2") && !Samsung.developer(dev, "10.0.0.3") && !Samsung.developer("{\"device\":{}}", "");
+        assert Samsung.developerIp(dev).equals("10.0.0.2") && Samsung.developerIp("{\"device\":{}}").isEmpty();
+        assert Samsung.developerIp(dev.replace("\"1\"", "\"0\"")).isEmpty(); // off: the address left there doesn't count
         http.stop(0);
 
         // Wake-on-LAN moved to Screen.

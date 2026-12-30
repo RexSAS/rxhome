@@ -163,7 +163,7 @@ public class TvAppsActivity extends Activity {
             .show();
     }
 
-    /** RxFilms' latest Samsung release → this phone → the TV (it isn't in Samsung's store). */
+    /** RxFilms' latest Samsung release → signed on this phone → the TV (it isn't in Samsung's store). */
     private void sideloadRxFilms(TextView b) throws IOException {
         tv.checkSideload();
         byte[] json = fetch(TvInstall.RXFILMS_SAMSUNG_RELEASES);
@@ -174,9 +174,41 @@ public class TvAppsActivity extends Activity {
         try {
             save(url, f, pct -> runOnUiThread(() -> b.setText("DOWNLOADING RXFILMS… " + pct + "%")));
             runOnUiThread(() -> b.setText("INSTALLING ON THE TV…"));
-            tv.sideload(f);
+            if (Samsung.signed(f)) tv.sideload(f);
+            else signAndSideload(f);
         } finally {
             f.delete();
+        }
+    }
+
+    /** Which of Tizen's public certificates a TV takes depends on its year: tries each until one isn't refused. */
+    private void signAndSideload(java.io.File f) throws IOException {
+        java.io.File signed = new java.io.File(getCacheDir(), "tv-install-signed.wgt");
+        IOException refused = null;
+        try {
+            for (int distributor : new int[] {R.raw.tizen_public, R.raw.tizen_public_new}) {
+                for (int author : new int[] {R.raw.tizen_author, R.raw.tizen_author_new}) {
+                    TizenSign.sign(f, signed, signer(author), signer(distributor));
+                    try {
+                        tv.sideload(signed);
+                        return;
+                    } catch (IOException e) {
+                        System.err.println("rxhome: RxFilms signed with " + getResources().getResourceEntryName(author) + " + "
+                            + getResources().getResourceEntryName(distributor) + ": " + e.getMessage());
+                        if (!Samsung.certificateRefused(e.getMessage())) throw e;
+                        refused = e;
+                    }
+                }
+            }
+        } finally {
+            signed.delete();
+        }
+        throw refused;
+    }
+
+    private TizenSign.Signer signer(int pem) throws IOException {
+        try (InputStream in = getResources().openRawResource(pem)) {
+            return new TizenSign.Signer(new String(TizenSign.read(in), "UTF-8"));
         }
     }
 
