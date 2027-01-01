@@ -9,6 +9,8 @@ public class JellyfinTest {
         assert f.id.equals("0f3a9b6c1d2e4f5a8b7c6d5e4f3a2b1c") && f.label().equals("Dune: Part Two") : f.label();
         String ep = "{\"Items\":[{\"Id\":\"aaaabbbbccccddddeeeeffff00001111\",\"Type\":\"Episode\",\"Name\":\"Pilot\","
             + "\"SeriesName\":\"Severance\",\"ParentIndexNumber\":2,\"IndexNumber\":5}]}";
+        assert Jellyfin.playing("[{\"DeviceName\":\"TV\",\"NowPlayingItem\":{\"Name\":\"Dune\"}},{\"DeviceName\":\"Phone\"}]").toString().equals("[\"Dune on TV\"]");
+        assert Jellyfin.playing("junk").length() == 0;
         assert Jellyfin.all(ep, "").get(0).label().equals("Severance S2:E5");
 
         // Every item, each with its picture: an episode's own still, a film's backdrop (as rxVision's rows).

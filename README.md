@@ -69,6 +69,12 @@ Open ⚙ Settings:
 - The server status can't tell "off" from "can't reach it" away from home (Cloudflare only lets in allowed IPs), so it shows "unknown" there.
 - Tapo: KLAP (and the older passthrough login) only. TPAP, the SPAKE2+ login of 2025 firmware, isn't implemented; with Third-Party Compatibility on, those devices accept KLAP.
 
+## Charlie (rxManager)
+
+The assistant in rxManager, on the same phone, can read the lights, TVs and scenes, run a scene or its steps, search
+RxFilms and list a TV's apps (`Charlie.java`, a provider that only answers the app signed with rxManager's key). It never
+presses the server's power button.
+
 ## Signal to the TV launcher
 
 When a scene runs, rxhome tells each TV it uses, through the stick, with an explicit broadcast to the launcher (`com.andrea.tvlauncher`), so the launcher can fade the picture:

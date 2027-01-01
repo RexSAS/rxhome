@@ -18,6 +18,7 @@
     <!-- Android 11+ only shows apps declared here: the "Open Jellyfin" button. -->
     <queries>
         <package android:name="org.jellyfin.mobile" />
+        <package android:name="com.andrea.rxmanager" />
     </queries>
 
     <!-- Cleartext: Jellyfin and Tapo are plain HTTP on the LAN. No backup: settings hold secrets. -->
@@ -36,6 +37,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- For rxManager only: it checks who calls. -->
+        <provider android:name=".Charlie" android:authorities="com.andrea.rxhome.charlie" android:exported="true" />
         <service android:name=".TunnelWatch" android:exported="false" />
         <service android:name=".SceneTimer" android:exported="false" />
         <activity android:name=".SceneEditorActivity" android:exported="false"

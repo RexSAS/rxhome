@@ -24,6 +24,17 @@ public class ScenesTest {
     }
 
     public static void main(String[] a) throws Exception {
+        // A RxFilms title by its id (Charlie): only ids, only in RxFilms.
+        Scenes.Scene title = Scenes.parse("X: tv app org.rxfilms.tv item:0f3a9b6c1d2e4f5a8b7c6d5e4f3a2b1c").get(0);
+        assert Scenes.describe(title.steps.get(0)).equals("RxFilms: a title on the TV");
+        for (String bad : new String[] {"tv app org.rxfilms.tv item:1", "tv app com.spotify.tv.android item:0f3a9b6c1d2e4f5a8b7c6d5e4f3a2b1c"}) {
+            boolean refused = false;
+            try { Scenes.parse("X: " + bad); } catch (ParseException e) { refused = true; }
+            assert refused : bad;
+        }
+        assert Scenes.cutsServer(Scenes.parse("X: server press").get(0)) && Scenes.cutsServer(Scenes.parse("X: server off").get(0));
+        assert !Scenes.cutsServer(Scenes.parse("X: server on; tv on").get(0));
+
         // plan: a tap and a timer do the same: start, toggle off, or swap from the active one.
         List<Scenes.Scene> two = Scenes.parse("A: light all on 50\nB: light all on 80\nOff: light all off");
         java.util.Set<String> none = java.util.Collections.emptySet(), aOn = java.util.Collections.singleton("A");

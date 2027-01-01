@@ -68,6 +68,34 @@ final class Jellyfin {
         return all(send("GET", url + "/Shows/NextUp?UserId=" + userId + "&Limit=20", null, url, token, deviceId), url);
     }
 
+    /** Films, series and episodes by name (up to 12). */
+    java.util.List<Item> search(String text) throws IOException {
+        return all(send("GET", url + "/Items?UserId=" + userId + "&Recursive=true&IncludeItemTypes=Movie,Series,Episode&Limit=12&SearchTerm="
+            + java.net.URLEncoder.encode(text, "UTF-8"), null, url, token, deviceId), url);
+    }
+
+    /** What's playing now, as far as this login may see. */
+    JSONArray playing() throws IOException {
+        return playing(send("GET", url + "/Sessions?ActiveWithinSeconds=600", null, url, token, deviceId));
+    }
+
+    /** "Title on device" for each session that's playing; empty if unreadable. */
+    static JSONArray playing(String json) {
+        JSONArray out = new JSONArray();
+        try {
+            JSONArray all = new JSONArray(json);
+            for (int i = 0; i < all.length(); i++) {
+                JSONObject s = all.getJSONObject(i), it = s.optJSONObject("NowPlayingItem");
+                if (it == null) continue;
+                String series = it.optString("SeriesName");
+                out.put((series.isEmpty() ? "" : series + ": ") + it.optString("Name") + " on " + s.optString("DeviceName"));
+            }
+        } catch (Exception e) {
+            // Unreadable: nothing to tell.
+        }
+        return out;
+    }
+
     /** Fetches a picture with the login (some servers want it for images too). */
     byte[] image(String imageUrl) throws IOException {
         return sendBytes(imageUrl, token, deviceId);

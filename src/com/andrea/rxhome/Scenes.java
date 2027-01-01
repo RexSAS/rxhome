@@ -145,7 +145,7 @@ final class Scenes {
                     String app = APP_NAMES.getOrDefault(s[2], s[2]);
                     if (s.length < 4) return "Open " + app + " on the TV";
                     if (s[3].equals("ask")) return "Open " + app + " on the TV · choose when run";
-                    return app + ": " + contents(s[2]).get(s[3]) + " on the TV";
+                    return app + ": " + contents(s[2]).getOrDefault(s[3], "a title") + " on the TV";
                 }
                 if (s[1].equals("music")) return "Claude FM on the TV";
                 if (s[1].equals("volume")) return s[2].equals("mute") ? "TV muted" : "TV volume " + s[2];
@@ -278,6 +278,12 @@ final class Scenes {
         return false;
     }
 
+    /** Whether it may switch the server off. */
+    static boolean cutsServer(Scene sc) {
+        for (String[] s : sc.steps) if (s[0].equals("server") && !s[1].equals("on")) return true;
+        return false;
+    }
+
     static boolean usesMusic(Scene sc) {
         for (String[] s : sc.steps) if (s[0].equals("music")) return true;
         return false;
@@ -363,7 +369,8 @@ final class Scenes {
                     || s.length == 3 && s[1].equals("app")
                     || s.length == 3 && s[1].equals("volume")
                         && (s[2].equals("mute") || s[2].matches("\\d{1,2}") && Integer.parseInt(s[2]) <= 60)
-                    || s.length == 4 && s[1].equals("app") && !s[3].isEmpty() && contents(s[2]).containsKey(s[3]);
+                    || s.length == 4 && s[1].equals("app") && !s[3].isEmpty()
+                        && (contents(s[2]).containsKey(s[3]) || s[2].equals("org.rxfilms.tv") && s[3].matches("item:[0-9a-fA-F-]{32,36}"));
                 break;
             case "server":
                 ok = s.length == 2 && (s[1].equals("on") || s[1].equals("off") || s[1].equals("press"));

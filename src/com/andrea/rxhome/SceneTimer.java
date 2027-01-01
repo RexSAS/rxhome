@@ -139,10 +139,7 @@ public class SceneTimer extends Service {
             for (Scenes.Scene scene : all) {
                 if (!scene.name.equals(name)) continue;
                 Scenes.Plan p = Scenes.plan(scene, all, active(cfg), cfg.lights().keySet());
-                // No one to ask from a timer: a "choose when run" step is skipped.
-                clearTunnel(this, cfg, p.todo);
-                int[] r = runner(cfg, p, pkg -> null, () -> {}).run(p.todo);
-                cfg.prefs.edit().putString(Config.SCENES_ACTIVE, String.join("\n", p.activeAfter)).commit(); // on disk before the run ends
+                int[] r = perform(this, cfg, p);
                 System.err.println("rxhome-timer: " + name + (p.turningOff ? " off" : " on") + ", " + r[0] + "/" + r[1]
                     + " steps; active now: [" + String.join(", ", active(cfg)) + "]");
                 return name + (p.turningOff ? " off" : "") + (r[0] == r[1] ? ": done" : ": " + r[0] + "/" + r[1] + " done");
@@ -151,6 +148,14 @@ public class SceneTimer extends Service {
         } catch (ParseException e) {
             return name + ": timer skipped, scenes unreadable (" + e.getMessage() + ")";
         }
+    }
+
+    /** Runs a plan with nobody at the screen: a "choose when run" step is skipped. Returns {steps done, steps total}. */
+    static int[] perform(Context c, Config cfg, Scenes.Plan p) {
+        clearTunnel(c, cfg, p.todo);
+        int[] r = runner(cfg, p, pkg -> null, () -> {}).run(p.todo);
+        cfg.prefs.edit().putString(Config.SCENES_ACTIVE, String.join("\n", p.activeAfter)).commit(); // on disk before the run ends
+        return r;
     }
 
     private Notification note(String text) {
